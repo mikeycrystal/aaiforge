@@ -4,9 +4,15 @@
   "boot_cmd": "PORT=${PORT} bun src/server.ts",
   "health_path": "/api/health",
   "spec_file": "mission-control/product_spec.md",
-  "contracts": { "backend": "openapi.yaml", "frontend_derivable": true },
-  "test_tiers": { "contract": "tests/contract", "ui": "tests/ui", "unit": "tests/unit" },
-  "extraction_eligible_tests": ["tests/contract", "tests/ui"],
+  "test_tiers": {
+    "contract": "tests/contract",
+    "ui": "tests/ui",
+    "unit": "tests/unit"
+  },
+  "extraction_eligible_tests": [
+    "tests/contract",
+    "tests/ui"
+  ],
   "language": "typescript",
   "install_cmd": "bun install"
 }

@@ -18,5 +18,8 @@
   "devDependencies": {
     "@happy-dom/global-registrator": "^20.10.2",
     "playwright": "^1.60.0"
+  },
+  "dependencies": {
+    "elysia": "^1.4.28"
   }
 }
