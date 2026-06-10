@@ -1,7 +1,7 @@
 # CLAUDE.md — working in aaiforge
 
 aaiforge is a spec-driven tool repo. `mission-control/product_spec.md` is the source of truth; change it
-before/with implementation. `docs/DESIGN.md` is the full design + findings reference.
+before/with implementation. `mission-control/roadmap.md` lists the next slices in order.
 
 ## Layout
 - `templates/web-app/` — the convention skeleton `create` scaffolds. **Editing the conventions for product
