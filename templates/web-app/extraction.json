@@ -1,5 +1,4 @@
 {
-  "comment": "Per-repo adapter. Two contract tiers: backend (HTTP) + frontend (UI/accessibility).",
   "runtime": "bun",
   "boot_cmd": "PORT=${PORT} bun src/server.ts",
   "health_path": "/api/health",
@@ -9,10 +8,5 @@
     "ui": "tests/ui",
     "unit": "tests/unit"
   },
-  "extraction_eligible_tests": [
-    "tests/contract",
-    "tests/ui"
-  ],
-  "language": "typescript",
   "install_cmd": "bun install"
 }
