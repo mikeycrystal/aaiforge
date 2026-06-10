@@ -1,0 +1,11 @@
+{
+  "name": "aaiforge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Scaffold convention-following product repos and harvest SWE-Bench tasks from their commits.",
+  "scripts": {
+    "create": "bun cli/aaiforge.ts create",
+    "extract": "bun cli/aaiforge.ts extract"
+  }
+}

@@ -1,0 +1,5 @@
+#!/bin/bash
+set -e
+echo "[pre-commit] verify:repo"
+bun run lint
+bun test

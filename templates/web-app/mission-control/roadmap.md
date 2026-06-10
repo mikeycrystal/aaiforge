@@ -1,0 +1,3 @@
+# Roadmap — your next features (each becomes one extracted task)
+1. Replace `echo` with your first real feature (spec-first: update product_spec + openapi + add a contract test).
+2. ...

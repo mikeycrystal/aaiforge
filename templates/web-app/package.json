@@ -1,0 +1,22 @@
+{
+  "name": "web-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A spec-driven web app scaffolded by aaiforge (1 backend + 1 frontend).",
+  "scripts": {
+    "start": "bun src/server.ts",
+    "dev": "bun --hot src/server.ts",
+    "test": "bun test",
+    "test:contract": "bun test tests/contract",
+    "test:ui": "bun test tests/ui",
+    "lint:extraction": "bun scripts/check-no-src-imports.mjs",
+    "lint:conventions": "bun scripts/lint-conventions.mjs",
+    "lint": "bun run lint:extraction && bun run lint:conventions",
+    "verify:repo": "bun run lint && bun test"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "^20.10.2",
+    "playwright": "^1.60.0"
+  }
+}
