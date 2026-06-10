@@ -16,9 +16,11 @@ afterAll(() => { rmSync(TMP, { recursive: true, force: true }); });
 // ──────────────────────── create ────────────────────────
 
 describe("create", () => {
-  const name = "test-app-" + Date.now();
+  // M8: fixed name with cleanup in beforeAll
+  const name = "test-app-scaffold";
   const target = join(TMP, name);
 
+  beforeAll(() => { rmSync(target, { recursive: true, force: true }); });
   afterAll(() => { rmSync(target, { recursive: true, force: true }); });
 
   test("scaffolds a new repo with expected files", () => {
@@ -28,7 +30,7 @@ describe("create", () => {
     expect(existsSync(join(target, "CLAUDE.md"))).toBe(true);
     expect(existsSync(join(target, "mission-control/product_spec.md"))).toBe(true);
     expect(existsSync(join(target, "mission-control/testing-guidelines.md"))).toBe(true);
-    expect(existsSync(join(target, "tests/api/health.contract.test.ts"))).toBe(true);
+    expect(existsSync(join(target, "tests/api/health.api.test.ts"))).toBe(true);
     expect(existsSync(join(target, ".git"))).toBe(true);
   });
 
@@ -41,16 +43,44 @@ describe("create", () => {
     expect(existsSync(join(target, "node_modules"))).toBe(false);
   });
 
+  // H7: check e.status (exit code) for error exits
   test("exits 1 if target already exists", () => {
-    expect(() => run(["create", "web-app", name, TMP])).toThrow();
+    try {
+      run(["create", "web-app", name, TMP]);
+      throw new Error("should have thrown");
+    } catch (e: unknown) {
+      if (e instanceof Error && "status" in e) {
+        expect((e as Error & { status: number }).status).toBe(1);
+      } else {
+        throw e;
+      }
+    }
   });
 
   test("exits 2 on bad kind", () => {
-    expect(() => run(["create", "bad-kind", "x", TMP])).toThrow();
+    try {
+      run(["create", "bad-kind", "x", TMP]);
+      throw new Error("should have thrown");
+    } catch (e: unknown) {
+      if (e instanceof Error && "status" in e) {
+        expect((e as Error & { status: number }).status).toBe(2);
+      } else {
+        throw e;
+      }
+    }
   });
 
   test("exits 2 on missing name", () => {
-    expect(() => run(["create", "web-app"])).toThrow();
+    try {
+      run(["create", "web-app"]);
+      throw new Error("should have thrown");
+    } catch (e: unknown) {
+      if (e instanceof Error && "status" in e) {
+        expect((e as Error & { status: number }).status).toBe(2);
+      } else {
+        throw e;
+      }
+    }
   });
 });
 
@@ -65,8 +95,18 @@ describe("verify", () => {
   test("fails when extraction.json is missing", () => {
     const bad = join(TMP, "no-manifest");
     mkdirSync(bad, { recursive: true });
-    expect(() => run(["verify", bad])).toThrow();
-    rmSync(bad, { recursive: true, force: true });
+    try {
+      run(["verify", bad]);
+      throw new Error("should have thrown");
+    } catch (e: unknown) {
+      if (e instanceof Error && "status" in e) {
+        expect((e as Error & { status: number }).status).toBe(1);
+      } else {
+        throw e;
+      }
+    } finally {
+      rmSync(bad, { recursive: true, force: true });
+    }
   });
 });
 
@@ -74,14 +114,15 @@ describe("verify", () => {
 
 describe("extract", () => {
   const mockRepo = join(ROOT, "tests/data/mini-repo");
-  const featSha = execFileSync("git", ["-C", mockRepo, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
-  const outDir = join(ROOT, "out", `mini-repo-${featSha}`);
+  const featSha = execFileSync("git", ["-C", mockRepo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const featShort = featSha.slice(0, 7);
+  const outDir = join(ROOT, "out", `mini-repo-${featShort}`);
 
+  beforeAll(() => { rmSync(outDir, { recursive: true, force: true }); });
   afterAll(() => { rmSync(outDir, { recursive: true, force: true }); });
 
-  // TODO: extract integration tests require the extractor to support `bun test` repos
-  // (currently uses `node --test`). Skipped until extractor consolidation (roadmap #2).
-  test.skip("extracts a SWE-Bench task from a mock-input commit", () => {
+  // H4: un-skipped extract integration tests
+  test("extracts a SWE-Bench task from a mock-input commit", () => {
     run(["extract", mockRepo, featSha]);
     expect(existsSync(join(outDir, "tests/config.json"))).toBe(true);
     expect(existsSync(join(outDir, "solution/gold.patch"))).toBe(true);
@@ -89,7 +130,7 @@ describe("extract", () => {
     expect(existsSync(join(outDir, "instruction.md"))).toBe(true);
   });
 
-  test.skip("config.json has correct base_commit and non-empty patches", () => {
+  test("config.json has correct base_commit and non-empty patches", () => {
     const cfg = JSON.parse(readFileSync(join(outDir, "tests/config.json"), "utf8"));
     const baseSha = execFileSync("git", ["-C", mockRepo, "rev-parse", `${featSha}^`], { encoding: "utf8" }).trim();
     expect(cfg.base_commit).toBe(baseSha);
@@ -97,12 +138,12 @@ describe("extract", () => {
     expect(cfg.test_patch.length).toBeGreaterThan(0);
   });
 
-  test.skip("FAIL_TO_PASS is non-empty (red->green derived)", () => {
+  test("FAIL_TO_PASS is non-empty (red->green derived)", () => {
     const cfg = JSON.parse(readFileSync(join(outDir, "tests/config.json"), "utf8"));
     expect(cfg.fail_to_pass.length).toBeGreaterThan(0);
   });
 
-  test.skip("PASS_TO_PASS contains the pre-existing health test", () => {
+  test("PASS_TO_PASS contains the pre-existing health test", () => {
     const cfg = JSON.parse(readFileSync(join(outDir, "tests/config.json"), "utf8"));
     expect(cfg.pass_to_pass.some((t: string) => t.toLowerCase().includes("health"))).toBe(true);
   });

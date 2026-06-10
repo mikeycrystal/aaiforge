@@ -8,7 +8,7 @@ Use the lowest tier that proves the behavior.
 
 | Tier | What's real | What's faked | When to use |
 |---|---|---|---|
-| **Unit** | The module under test | Everything else | Pure logic: path classification, TAP parsing, config merging |
+| **Unit** | The module under test | Everything else | Pure logic: path classification, bun-test-output parsing, config merging |
 | **Integration** | CLI invoked as a subprocess, real filesystem | No external repos | `create` scaffolds correctly, `verify` catches violations |
 | **E2E** | Full `create` → `extract` → codimango oracle | Real Docker, real product repo | Proves the generated task is valid. Heavy; run in CI/nightly, not pre-commit |
 

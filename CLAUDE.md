@@ -16,6 +16,8 @@ review tests.
   refactored intentionally over time, not frozen in its starting shape.
 - When implementation and spec disagree, **flag the gap as an open question for the user to resolve** — do
   not silently pick which one to update.
+- The spec owns *what* the product does and the *why* behind decisions. Implementation specifics live in
+  code; reference them from the spec only when the wire shape or user-visible contract depends on them.
 
 **Working with the roadmap:**
 - When the user parks an idea ("we may want X later", "park this"), capture it in `roadmap.md` along with

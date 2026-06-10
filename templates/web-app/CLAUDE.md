@@ -12,7 +12,8 @@ review tests.
 **Working with the spec:**
 - New features start as a brainstorm with the user and land in the spec **before** implementation.
 - When iterating on the spec, look at it as a whole. If sections feel awkwardly split, redundant, or could
-  be reorganized to make the next change easier, **propose a restructure to the user**.
+  be reorganized to make the next change easier, **propose a restructure to the user**. The spec should be
+  refactored intentionally over time, not frozen in its starting shape.
 - When implementation and spec disagree, **flag the gap as an open question for the user to resolve** — do
   not silently pick which one to update.
 - The spec owns *what* the product does and the *why* behind decisions. Implementation specifics live in

@@ -9,7 +9,7 @@ Use the lowest tier that proves the behavior.
 | Tier | What's real | What's faked | When to use |
 |---|---|---|---|
 | **Unit** (`tests/unit/`) | The module under test | Everything else | Pure logic, single-module behavior. Most tests live here. |
-| **Contract** (`tests/contract/`) | Real server (booted via `boot.ts`) | Nothing — hits real HTTP | Cross-module behavior at the HTTP boundary. **Black-box only — never `import` from `src/`.** These are extraction-eligible. |
+| **API** (`tests/api/`) | Real server (booted via `boot.ts`) | Nothing — hits real HTTP | Cross-module behavior at the HTTP boundary. **Black-box only — never `import` from `src/`.** These are extraction-eligible. |
 | **UI / Browser** (`tests/ui/*.browser.test.ts`) | Real browser (Playwright), real server | Nothing | UI flow, DOM structure. Gated by `BROWSER=1` (needs Chromium). **Black-box only.** Extraction-eligible. |
 | **UI / Local** (`tests/ui/*.ui.test.ts`) | happy-dom, real server | Browser | Fast local stand-in for browser tests. May import client code. Not extraction-eligible. |
 
@@ -37,6 +37,6 @@ Test names describe behavior, not the function being tested.
 - [ ] Picked the lowest tier that proves the behavior.
 - [ ] One behavior per test.
 - [ ] Test name describes behavior, not implementation.
-- [ ] Contract + browser tests do NOT `import` from `src/`.
+- [ ] API + browser tests do NOT `import` from `src/`.
 - [ ] Asserts on structured output, not free-form text.
 - [ ] No timeout bumped to mask a flake.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// aaiforge CLI — three modes: create, extract, verify.
+// aaiforge CLI -- three modes: create, extract, verify.
 // All logic is TypeScript, imported directly (no subprocess indirection).
 
 import { cpSync, existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
@@ -7,11 +7,12 @@ import { join, basename, dirname, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { extract } from "../extractor/index.ts";
+import type { ExtractionManifest } from "../extractor/types.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const [cmd, ...rest] = process.argv.slice(2);
 
-// ────────────────────────────── create ──────────────────────────────
+// ──────────────────────────── create ────────────────────────────
 
 function doCreate() {
   const [kind, name, dest] = rest;
@@ -26,21 +27,29 @@ function doCreate() {
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
   execFileSync("git", ["init", "-q"], { cwd: target });
   console.log(`scaffolded ${kind} -> ${target}`);
-  console.log(`next: cd ${target} && bun install && bun run verify:repo`);
+  console.log(`next: cd ${target} && bun install && bun run verify:repo (runs tests) && bun run aaiforge verify (checks conventions)`);
 }
 
-// ────────────────────────────── extract ──────────────────────────────
+// ──────────────────────────── extract ────────────────────────────
 
 function doExtract() {
   const [repo, commit] = rest;
   if (!repo || !commit) { console.error("usage: aaiforge extract <repo> <commit>"); process.exit(2); }
-  const out = join(ROOT, "out", `${basename(resolve(repo))}-${commit.slice(0, 7)}`);
-  const result = extract(resolve(repo), commit, out);
+  const resolvedRepo = resolve(repo);
+  // H6: validate repo path exists before calling extract()
+  if (!existsSync(resolvedRepo)) { console.error(`repo path does not exist: ${resolvedRepo}`); process.exit(1); }
+  const out = join(ROOT, "out", `${basename(resolvedRepo)}-${commit.slice(0, 7)}`);
+  const result = extract(resolvedRepo, commit, out);
   console.log(`task -> ${out}`);
   console.log(`FAIL_TO_PASS: ${result.FAIL_TO_PASS.length}  PASS_TO_PASS: ${result.PASS_TO_PASS.length}`);
+  // C1: exit non-zero if FAIL_TO_PASS is empty
+  if (result.FAIL_TO_PASS.length === 0) {
+    console.error("extraction failed: no tests go red->green (FAIL_TO_PASS is empty)");
+    process.exit(1);
+  }
 }
 
-// ────────────────────────────── verify ──────────────────────────────
+// ──────────────────────────── verify ────────────────────────────
 
 function doVerify() {
   const repoArg = rest[0] || ".";
@@ -48,7 +57,7 @@ function doVerify() {
   const errs: string[] = [];
   const manifestPath = join(repo, "extraction.json");
   if (!existsSync(manifestPath)) { console.error(`no extraction.json in ${repo}`); process.exit(1); }
-  const cfg = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const cfg: ExtractionManifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   const apiDir = cfg.test_tiers?.api || cfg.test_tiers?.contract;
   const uiDir = cfg.test_tiers?.ui;
   const unitDir = cfg.test_tiers?.unit;
@@ -60,17 +69,19 @@ function doVerify() {
     if (!p || !existsSync(join(repo, p))) errs.push(`manifest: ${k} -> "${p}" missing`);
   }
   for (const k of ["boot_cmd", "health_path", "install_cmd"]) {
-    if (!cfg[k]) errs.push(`manifest: missing ${k}`);
+    if (!cfg[k as keyof ExtractionManifest]) errs.push(`manifest: missing ${k}`);
   }
 
   // (2) no src/ imports in extraction-eligible tests
+  // M6: only scan *.test.ts files in apiDir for src-imports, not all .ts files
   const targets: string[] = [];
   for (const dir of [apiDir, uiDir].filter(Boolean)) {
     const abs = join(repo, dir!);
     if (!existsSync(abs)) continue;
     for (const f of readdirSync(abs)) {
       if (dir === uiDir && !f.endsWith(".browser.test.ts")) continue;
-      if (f.endsWith(".ts")) targets.push(join(abs, f));
+      if (dir === apiDir && !f.endsWith(".test.ts")) continue;
+      if (f.endsWith(".test.ts")) targets.push(join(abs, f));
     }
   }
   for (const f of targets) {
@@ -108,7 +119,9 @@ function doVerify() {
         errs.push(`commit-shape: feat/fix changes src/ but adds no api or ui test`);
       }
     }
-  } catch { /* first commit / shallow — skip */ }
+  } catch {
+    // first commit or shallow clone -- skip commit-shape check
+  }
 
   if (errs.length) {
     console.error("verify FAILED:\n - " + errs.join("\n - "));
@@ -117,7 +130,7 @@ function doVerify() {
   console.log("verify OK");
 }
 
-// ────────────────────────────── dispatch ──────────────────────────────
+// ──────────────────────────── dispatch ────────────────────────────
 
 if (cmd === "create") doCreate();
 else if (cmd === "extract") doExtract();

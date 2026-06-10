@@ -8,7 +8,7 @@ let browser: any;
 beforeAll(async () => {
   if (!RUN) return;
   const { chromium } = await import("playwright");
-  srv = await startServer(4822);
+  srv = await startServer();
   browser = await chromium.launch({ args: ["--no-sandbox"] });
 });
 afterAll(async () => {

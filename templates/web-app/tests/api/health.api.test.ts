@@ -2,7 +2,7 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { startServer, type Server } from "./boot.ts";
 
 let srv: Server;
-beforeAll(async () => { srv = await startServer(4811); });
+beforeAll(async () => { srv = await startServer(); });
 afterAll(() => srv?.stop());
 
 test("health returns {ok:true}", async () => {

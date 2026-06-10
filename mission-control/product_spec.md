@@ -18,8 +18,8 @@ The user runs `aaiforge create web-app <name> [dest]`.
 
 - A new product repo appears at `<dest>/<name>` (default dest = current directory), initialized with git.
 - The repo contains a minimal runnable web app (backend health endpoint + static frontend page), a
-  product spec, a roadmap, a testing-guidelines document, an authoring guide, a manifest for the
-  extractor, and a contract test for the health endpoint.
+  product spec, a roadmap, a testing-guidelines document, an authoring guide (`CLAUDE.md`), a manifest for the
+  extractor, and an API test for the health endpoint.
 - Every line in the generated repo is useful — there is no demo/example feature to delete.
 - The user's next step is: install dependencies, run `verify:repo` to confirm everything is green,
   then start building features (spec-first).
