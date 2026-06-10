@@ -8,6 +8,6 @@
     "create": "bun cli/aaiforge.ts create",
     "extract": "bun cli/aaiforge.ts extract",
     "verify": "bun cli/aaiforge.ts verify",
-    "test": "bun test ./tests/aaiforge.test.ts"
+    "test": "bun test ./tests/unit.test.ts ./tests/aaiforge.test.ts"
   }
 }

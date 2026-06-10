@@ -1,0 +1,30 @@
+import { test, expect, beforeAll, afterAll } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { startServer, type Server } from "../api/boot.ts";
+
+// happy-dom must register globals BEFORE React is imported (React reads `window` at load time).
+let srv: Server;
+beforeAll(async () => {
+  srv = await startServer(4821);
+  GlobalRegistrator.register({ url: srv.baseUrl });
+
+  // Render the React app into the DOM
+  document.body.innerHTML = '<div id="root"></div>';
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { App } = await import("../../src/ui/App.tsx");
+  createRoot(document.getElementById("root")!).render(React.createElement(App));
+
+  // Let React flush
+  await new Promise(r => setTimeout(r, 50));
+});
+afterAll(async () => { srv?.stop(); await GlobalRegistrator.unregister(); });
+
+test("renders 'Server is up.' in the status element", () => {
+  const el = document.querySelector('[data-testid="status"]');
+  expect(el?.textContent).toBe("Server is up.");
+});
+
+test("renders the app title", () => {
+  expect(document.querySelector("h1")?.textContent).toBe("Web App");
+});

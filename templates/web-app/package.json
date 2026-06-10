@@ -12,8 +12,15 @@
     "test:ui": "bun test tests/ui",
     "verify:repo": "bun test"
   },
-  "devDependencies": {},
+  "devDependencies": {
+    "@happy-dom/global-registrator": "^20.10.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "playwright": "^1.60.0"
+  },
   "dependencies": {
-    "elysia": "^1.4.28"
+    "elysia": "^1.4.28",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
   }
 }

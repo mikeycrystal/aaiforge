@@ -11,9 +11,9 @@ test("health returns {ok:true}", async () => {
   expect(await r.json()).toEqual({ ok: true });
 });
 
-test("root serves the UI", async () => {
+test("root serves the UI shell", async () => {
   const r = await fetch(srv.baseUrl + "/");
   expect(r.status).toBe(200);
   const html = await r.text();
-  expect(html).toContain("Server is up");
+  expect(html).toContain('<div id="root">');
 });
