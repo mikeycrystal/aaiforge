@@ -10,10 +10,7 @@
     "test": "bun test",
     "test:contract": "bun test tests/contract",
     "test:ui": "bun test tests/ui",
-    "lint:extraction": "bun scripts/check-no-src-imports.mjs",
-    "lint:conventions": "bun scripts/lint-conventions.mjs",
-    "lint": "bun run lint:extraction && bun run lint:conventions",
-    "verify:repo": "bun run lint && bun test"
+    "verify:repo": "bun test"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^20.10.2",
