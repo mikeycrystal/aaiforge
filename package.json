@@ -6,6 +6,8 @@
   "description": "Scaffold convention-following product repos and harvest SWE-Bench tasks from their commits.",
   "scripts": {
     "create": "bun cli/aaiforge.ts create",
-    "extract": "bun cli/aaiforge.ts extract"
+    "extract": "bun cli/aaiforge.ts extract",
+    "verify": "bun cli/aaiforge.ts verify",
+    "test": "bun test tests/aaiforge.test.ts"
   }
 }
