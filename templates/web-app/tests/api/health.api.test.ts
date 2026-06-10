@@ -14,6 +14,7 @@ test("health returns {ok:true}", async () => {
 test("root serves the UI shell", async () => {
   const r = await fetch(srv.baseUrl + "/");
   expect(r.status).toBe(200);
+  expect(r.headers.get("content-type")).toContain("text/html");
   const html = await r.text();
   expect(html).toContain('<div id="root">');
 });

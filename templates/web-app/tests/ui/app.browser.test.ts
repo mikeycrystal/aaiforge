@@ -1,9 +1,10 @@
 import { test, expect, beforeAll, afterAll } from "bun:test";
 import { startServer, type Server } from "../api/boot.ts";
+import type { Browser } from "playwright";
 
 const RUN = process.env.BROWSER === "1";
 let srv: Server;
-let browser: any;
+let browser: Browser;
 
 beforeAll(async () => {
   if (!RUN) return;

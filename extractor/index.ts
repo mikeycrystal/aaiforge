@@ -2,8 +2,9 @@
 // Exported as functions for direct import by the CLI (no subprocess indirection).
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, mkdirSync, cpSync, rmSync, existsSync } from "node:fs";
+import { readFileSync, mkdirSync, cpSync, rmSync, existsSync, mkdtempSync } from "node:fs";
 import { join, basename } from "node:path";
+import { tmpdir } from "node:os";
 
 import { parseBunTestOutput, parseTestNames, classifyFiles } from "./parsers.ts";
 import { emitArtifacts } from "./artifacts.ts";
@@ -11,7 +12,6 @@ import type { ExtractionManifest, ExtractResult } from "./types.ts";
 
 // Re-export everything consumers need
 export { parseBunTestOutput, parseTestNames, classifyFiles } from "./parsers.ts";
-export { writeArtifact } from "./artifacts.ts";
 export type { ExtractionManifest, ExtractResult } from "./types.ts";
 
 // -- helpers --
@@ -66,7 +66,7 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   const api_p2p = Object.entries(apiResults).filter(([, s]) => s === "PASSED").map(([n]) => n);
 
   // UI tier: derive from the diff (chromium can't run locally)
-  // C4: safe git invocation instead of shell injection via bash -lc
+  // Use safe git invocation to list browser test files
   const uiBrowserFiles = changedTests.filter(x => x.path.startsWith(uiDir + "/") && x.path.endsWith(".browser.test.ts"));
   const ui_f2p = uiBrowserFiles.filter(x => x.st === "A")
     .flatMap(x => parseTestNames(git(repo, "show", `${commit}:${x.path}`)));
@@ -86,23 +86,22 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   const PASS_TO_PASS = [...api_p2p, ...ui_p2p];
 
   // -- emit task artifacts --
-  mkdirSync(join(outDir, "environment"), { recursive: true });
-  mkdirSync(join(outDir, "tests", "inject"), { recursive: true });
-  mkdirSync(join(outDir, "solution"), { recursive: true });
-
-  const tmpBare = `/tmp/${repoName}.git`;
-  rmSync(tmpBare, { recursive: true, force: true });
-  execFileSync("git", ["clone", "--bare", "-q", repo, tmpBare]);
-  execFileSync("tar", ["--zstd", "-cf", join(outDir, "environment", `${repoName}.git.tar.zst`), "-C", "/tmp", `${repoName}.git`]);
-  rmSync(tmpBare, { recursive: true, force: true });
-
+  // emitArtifacts creates the output directory structure (environment/, tests/, solution/)
   emitArtifacts({
-    outDir, repoName, base, commit, specFile, specPatch,
-    goldPatch, testPatch, apiDir, uiDir,
-    bootCmd: cfg.boot_cmd,
-    FAIL_TO_PASS, PASS_TO_PASS, changedTests,
-    gitShow: (ref: string) => git(repo, "show", ref),
+    outDir,
+    repo: { repoName, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },
+    patches: { specPatch, goldPatch, testPatch },
+    tests: { apiDir, uiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
+    config: { specFile, bootCmd: cfg.boot_cmd, installCmd: cfg.install_cmd },
   });
+
+  // Create the bare repo tarball (after emitArtifacts since it creates environment/)
+  // Use a unique temp dir to avoid race conditions with fixed /tmp paths
+  const tmpDir = mkdtempSync(join(tmpdir(), `${repoName}-`));
+  const tmpBare = join(tmpDir, `${repoName}.git`);
+  execFileSync("git", ["clone", "--bare", "-q", repo, tmpBare]);
+  execFileSync("tar", ["--zstd", "-cf", join(outDir, "environment", `${repoName}.git.tar.zst`), "-C", tmpDir, `${repoName}.git`]);
+  rmSync(tmpDir, { recursive: true, force: true });
 
   return { base, subject, FAIL_TO_PASS, PASS_TO_PASS, outDir };
 }

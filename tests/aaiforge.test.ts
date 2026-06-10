@@ -1,12 +1,28 @@
 import { test, expect, beforeAll, afterAll, describe } from "bun:test";
-import { existsSync, readFileSync, rmSync, mkdirSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const CLI = join(ROOT, "cli", "aaiforge.ts");
+
+// Put ...opts before encoding so caller opts cannot silently override encoding
 const run = (args: string[], opts?: { cwd?: string }) =>
-  execFileSync("bun", [CLI, ...args], { encoding: "utf8", cwd: opts?.cwd ?? ROOT, ...opts });
+  execFileSync("bun", [CLI, ...args], { ...opts, encoding: "utf8", cwd: opts?.cwd ?? ROOT });
+
+// Shared helper to assert a CLI invocation exits with a specific code
+function expectExitCode(args: string[], code: number, opts?: { cwd?: string }) {
+  try {
+    run(args, opts);
+    throw new Error("should have thrown");
+  } catch (e: unknown) {
+    if (e instanceof Error && "status" in e) {
+      expect((e as Error & { status: number }).status).toBe(code);
+    } else {
+      throw e;
+    }
+  }
+}
 
 const TMP = join(ROOT, "out", "_test_tmp");
 
@@ -16,7 +32,6 @@ afterAll(() => { rmSync(TMP, { recursive: true, force: true }); });
 // ──────────────────────── create ────────────────────────
 
 describe("create", () => {
-  // M8: fixed name with cleanup in beforeAll
   const name = "test-app-scaffold";
   const target = join(TMP, name);
 
@@ -43,44 +58,16 @@ describe("create", () => {
     expect(existsSync(join(target, "node_modules"))).toBe(false);
   });
 
-  // H7: check e.status (exit code) for error exits
   test("exits 1 if target already exists", () => {
-    try {
-      run(["create", "web-app", name, TMP]);
-      throw new Error("should have thrown");
-    } catch (e: unknown) {
-      if (e instanceof Error && "status" in e) {
-        expect((e as Error & { status: number }).status).toBe(1);
-      } else {
-        throw e;
-      }
-    }
+    expectExitCode(["create", "web-app", name, TMP], 1);
   });
 
   test("exits 2 on bad kind", () => {
-    try {
-      run(["create", "bad-kind", "x", TMP]);
-      throw new Error("should have thrown");
-    } catch (e: unknown) {
-      if (e instanceof Error && "status" in e) {
-        expect((e as Error & { status: number }).status).toBe(2);
-      } else {
-        throw e;
-      }
-    }
+    expectExitCode(["create", "bad-kind", "x", TMP], 2);
   });
 
   test("exits 2 on missing name", () => {
-    try {
-      run(["create", "web-app"]);
-      throw new Error("should have thrown");
-    } catch (e: unknown) {
-      if (e instanceof Error && "status" in e) {
-        expect((e as Error & { status: number }).status).toBe(2);
-      } else {
-        throw e;
-      }
-    }
+    expectExitCode(["create", "web-app"], 2);
   });
 });
 
@@ -96,16 +83,114 @@ describe("verify", () => {
     const bad = join(TMP, "no-manifest");
     mkdirSync(bad, { recursive: true });
     try {
-      run(["verify", bad]);
+      expectExitCode(["verify", bad], 1);
+    } finally {
+      rmSync(bad, { recursive: true, force: true });
+    }
+  });
+
+  // Verify detects test files that import from src/
+  test("fails when a test imports from src/", () => {
+    const repo = join(TMP, "verify-src-import");
+    rmSync(repo, { recursive: true, force: true });
+    mkdirSync(join(repo, "tests/api"), { recursive: true });
+    mkdirSync(join(repo, "tests/ui"), { recursive: true });
+    mkdirSync(join(repo, "tests/unit"), { recursive: true });
+    mkdirSync(join(repo, "src"), { recursive: true });
+    mkdirSync(join(repo, "mission-control"), { recursive: true });
+    writeFileSync(join(repo, "mission-control/product_spec.md"), "# Spec\n");
+    writeFileSync(join(repo, "extraction.json"), JSON.stringify({
+      runtime: "bun", boot_cmd: "bun src/server.ts", health_path: "/api/health",
+      spec_file: "mission-control/product_spec.md",
+      test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
+      install_cmd: "bun install",
+    }));
+    writeFileSync(join(repo, "tests/api/bad.test.ts"),
+      `import { foo } from "../../src/foo.ts";\nimport { test } from "bun:test";\ntest("x", () => {});\n`);
+    try {
+      run(["verify", repo]);
       throw new Error("should have thrown");
     } catch (e: unknown) {
-      if (e instanceof Error && "status" in e) {
-        expect((e as Error & { status: number }).status).toBe(1);
+      if (e instanceof Error && "stderr" in e) {
+        const stderr = (e as Error & { stderr: string }).stderr;
+        expect(stderr).toContain("imports from src/");
       } else {
         throw e;
       }
     } finally {
-      rmSync(bad, { recursive: true, force: true });
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  // Verify detects nondeterministic calls in src/
+  test("fails when src/ contains nondeterministic calls", () => {
+    const repo = join(TMP, "verify-determinism");
+    rmSync(repo, { recursive: true, force: true });
+    mkdirSync(join(repo, "tests/api"), { recursive: true });
+    mkdirSync(join(repo, "tests/ui"), { recursive: true });
+    mkdirSync(join(repo, "tests/unit"), { recursive: true });
+    mkdirSync(join(repo, "src"), { recursive: true });
+    mkdirSync(join(repo, "mission-control"), { recursive: true });
+    writeFileSync(join(repo, "mission-control/product_spec.md"), "# Spec\n");
+    writeFileSync(join(repo, "extraction.json"), JSON.stringify({
+      runtime: "bun", boot_cmd: "bun src/server.ts", health_path: "/api/health",
+      spec_file: "mission-control/product_spec.md",
+      test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
+      install_cmd: "bun install",
+    }));
+    writeFileSync(join(repo, "src/bad.ts"), `export const now = Date.now();\n`);
+    try {
+      run(["verify", repo]);
+      throw new Error("should have thrown");
+    } catch (e: unknown) {
+      if (e instanceof Error && "stderr" in e) {
+        const stderr = (e as Error & { stderr: string }).stderr;
+        expect(stderr).toContain("determinism");
+      } else {
+        throw e;
+      }
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  // Verify detects feat commits that change src/ without adding tests
+  test("fails when feat commit touches src/ without test change", () => {
+    const repo = join(TMP, "verify-commit-shape");
+    rmSync(repo, { recursive: true, force: true });
+    mkdirSync(join(repo, "tests/api"), { recursive: true });
+    mkdirSync(join(repo, "tests/ui"), { recursive: true });
+    mkdirSync(join(repo, "tests/unit"), { recursive: true });
+    mkdirSync(join(repo, "src"), { recursive: true });
+    mkdirSync(join(repo, "mission-control"), { recursive: true });
+    writeFileSync(join(repo, "mission-control/product_spec.md"), "# Spec\n");
+    writeFileSync(join(repo, "extraction.json"), JSON.stringify({
+      runtime: "bun", boot_cmd: "bun src/server.ts", health_path: "/api/health",
+      spec_file: "mission-control/product_spec.md",
+      test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
+      install_cmd: "bun install",
+    }));
+    writeFileSync(join(repo, "src/app.ts"), `export const x = 1;\n`);
+    // Initialize git repo with a base commit
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    execFileSync("git", ["-C", repo, "add", "."]);
+    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=t@t", "commit", "-qm", "base"]);
+    // Now make a feat: commit that only touches src/
+    writeFileSync(join(repo, "src/app.ts"), `export const x = 2;\n`);
+    execFileSync("git", ["-C", repo, "add", "."]);
+    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=t@t", "commit", "-qm", "feat: change app"]);
+    try {
+      run(["verify", repo]);
+      throw new Error("should have thrown");
+    } catch (e: unknown) {
+      if (e instanceof Error && "stderr" in e) {
+        const stderr = (e as Error & { stderr: string }).stderr;
+        expect(stderr).toContain("commit-shape");
+      } else {
+        throw e;
+      }
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
     }
   });
 });
@@ -113,15 +198,85 @@ describe("verify", () => {
 // ──────────────────────── extract ────────────────────────
 
 describe("extract", () => {
-  const mockRepo = join(ROOT, "tests/data/mini-repo");
-  const featSha = execFileSync("git", ["-C", mockRepo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const featShort = featSha.slice(0, 7);
-  const outDir = join(ROOT, "out", `mini-repo-${featShort}`);
+  // Create mini-repo programmatically instead of using a committed git repo fixture
+  const mockRepo = join(TMP, "mini-repo");
+  let featSha: string;
+  let featShort: string;
+  let outDir: string;
 
-  beforeAll(() => { rmSync(outDir, { recursive: true, force: true }); });
-  afterAll(() => { rmSync(outDir, { recursive: true, force: true }); });
+  beforeAll(() => {
+    rmSync(mockRepo, { recursive: true, force: true });
+    mkdirSync(join(mockRepo, "mission-control"), { recursive: true });
+    mkdirSync(join(mockRepo, "src"), { recursive: true });
+    mkdirSync(join(mockRepo, "tests/api"), { recursive: true });
+    mkdirSync(join(mockRepo, "tests/ui"), { recursive: true });
+    mkdirSync(join(mockRepo, "tests/unit"), { recursive: true });
+    // Add .gitkeep so git tracks empty dirs
+    writeFileSync(join(mockRepo, "tests/ui/.gitkeep"), "");
+    writeFileSync(join(mockRepo, "tests/unit/.gitkeep"), "");
 
-  // H4: un-skipped extract integration tests
+    // extraction.json
+    writeFileSync(join(mockRepo, "extraction.json"), JSON.stringify({
+      runtime: "bun", boot_cmd: "PORT=${PORT} bun src/server.ts", health_path: "/api/health",
+      spec_file: "mission-control/product_spec.md",
+      test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
+      install_cmd: "bun install",
+    }, null, 2));
+
+    writeFileSync(join(mockRepo, "package.json"), JSON.stringify({
+      name: "mini", type: "module",
+      scripts: { start: "bun src/server.ts", test: "bun test" },
+    }, null, 2));
+
+    writeFileSync(join(mockRepo, "mission-control/product_spec.md"),
+      "# Mini — Spec\n\n## Backend\n\n- `GET /api/health` -> `200 {ok: true}`.\n");
+
+    // Base server (dynamic port, prints port as JSON to stdout for boot.ts)
+    writeFileSync(join(mockRepo, "src/server.ts"),
+      `const srv = Bun.serve({\n  port: Number(process.env.PORT ?? 3000),\n  routes: {\n    "/api/health": () => Response.json({ ok: true }),\n  },\n});\nconsole.log(JSON.stringify({ msg: "listening", port: srv.port }));\n`);
+
+    // boot.ts with dynamic port
+    writeFileSync(join(mockRepo, "tests/api/boot.ts"),
+      `export interface Server { baseUrl: string; stop: () => void; }\n\nexport async function startServer(): Promise<Server> {\n  const p = Bun.spawn(["bun", "src/server.ts"], {\n    env: { ...process.env, PORT: "0" },\n    stdout: "pipe", stderr: "ignore",\n  });\n  const reader = p.stdout.getReader();\n  const decoder = new TextDecoder();\n  let buf = "";\n  let port: number | undefined;\n  for (let i = 0; i < 80; i++) {\n    const { value, done } = await reader.read();\n    if (done) break;\n    buf += decoder.decode(value, { stream: true });\n    const nlIdx = buf.indexOf("\\n");\n    if (nlIdx !== -1) {\n      try { port = JSON.parse(buf.slice(0, nlIdx)).port; break; } catch {}\n    }\n    await Bun.sleep(100);\n  }\n  reader.releaseLock();\n  if (!port) { p.kill(); throw new Error("server did not report its port"); }\n  const baseUrl = \`http://127.0.0.1:\${port}\`;\n  for (let i = 0; i < 80; i++) {\n    try { const r = await fetch(baseUrl + "/api/health"); if (r.ok) return { baseUrl, stop: () => p.kill() }; } catch { /* retry */ }\n    await Bun.sleep(100);\n  }\n  p.kill();\n  throw new Error("timeout");\n}\n`);
+
+    writeFileSync(join(mockRepo, "tests/api/health.api.test.ts"),
+      `import { test, expect, beforeAll, afterAll } from "bun:test";\nimport { startServer, type Server } from "./boot.ts";\n\nlet srv: Server;\nbeforeAll(async () => { srv = await startServer(); });\nafterAll(() => srv?.stop());\n\ntest("health", async () => {\n  const r = await fetch(srv.baseUrl + "/api/health");\n  expect(r.status).toBe(200);\n});\n`);
+
+    // Initialize git repo and create base commit
+    execFileSync("git", ["init", "-q"], { cwd: mockRepo });
+    execFileSync("git", ["-C", mockRepo, "add", "."]);
+    execFileSync("git", ["-C", mockRepo, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "base: mini"]);
+
+    // Install deps so bun test works in the worktree
+    execFileSync("bun", ["install"], { cwd: mockRepo, stdio: "ignore" });
+
+    // Now add the feat commit: greet feature
+    writeFileSync(join(mockRepo, "mission-control/product_spec.md"),
+      "# Mini — Spec\n\n## Backend\n\n- `GET /api/health` -> `200 {ok: true}`.\n\n## Feature: greet\n\n- `greet(name)` returns `{ greeting: \"hello <name>\" }`.\n");
+
+    writeFileSync(join(mockRepo, "src/greet.ts"),
+      `export function greet(name: string): { greeting: string } {\n  return { greeting: "hello " + name };\n}\n`);
+
+    writeFileSync(join(mockRepo, "src/server.ts"),
+      `import { greet } from "./greet.ts";\n\nconst srv = Bun.serve({\n  port: Number(process.env.PORT ?? 3000),\n  routes: {\n    "/api/health": () => Response.json({ ok: true }),\n    "/api/greet": {\n      POST: async (r: Request) => {\n        const { name } = (await r.json()) as { name: string };\n        return Response.json(greet(name));\n      },\n    },\n  },\n});\nconsole.log(JSON.stringify({ msg: "listening", port: srv.port }));\n`);
+
+    writeFileSync(join(mockRepo, "tests/api/greet.api.test.ts"),
+      `import { test, expect, beforeAll, afterAll } from "bun:test";\nimport { startServer, type Server } from "./boot.ts";\n\nlet srv: Server;\nbeforeAll(async () => { srv = await startServer(); });\nafterAll(() => srv?.stop());\n\ntest("greet returns hello", async () => {\n  const r = await fetch(srv.baseUrl + "/api/greet", {\n    method: "POST",\n    headers: { "content-type": "application/json" },\n    body: JSON.stringify({ name: "world" }),\n  });\n  const b = (await r.json()) as { greeting: string };\n  expect(b.greeting).toBe("hello world");\n});\n`);
+
+    execFileSync("git", ["-C", mockRepo, "add", "."]);
+    execFileSync("git", ["-C", mockRepo, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "feat: add greet"]);
+
+    featSha = execFileSync("git", ["-C", mockRepo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    featShort = featSha.slice(0, 7);
+    outDir = join(ROOT, "out", `mini-repo-${featShort}`);
+    rmSync(outDir, { recursive: true, force: true });
+  });
+
+  afterAll(() => {
+    if (outDir) rmSync(outDir, { recursive: true, force: true });
+    rmSync(mockRepo, { recursive: true, force: true });
+  });
+
   test("extracts a SWE-Bench task from a mock-input commit", () => {
     run(["extract", mockRepo, featSha]);
     expect(existsSync(join(outDir, "tests/config.json"))).toBe(true);

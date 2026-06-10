@@ -52,6 +52,7 @@ The user runs `aaiforge extract <repo> <commit>`.
 
 The user runs `aaiforge verify <repo>`.
 
+- Defaults to the current directory if `<repo>` is omitted.
 - Checks that the manifest is valid (declared paths exist, required fields present).
 - Checks that extraction-eligible tests do not import implementation internals.
 - Checks that implementation code has no nondeterministic calls.

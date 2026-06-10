@@ -5,7 +5,7 @@
     "moduleResolution": "bundler",
     "strict": true,
     "skipLibCheck": true,
-    "jsx": "react-jsx",
+    "noEmit": true,
     "types": [
       "bun-types"
     ],

@@ -41,7 +41,7 @@ export async function startServer(): Promise<Server> {
       const r = await fetch(baseUrl + "/api/health");
       if (r.ok) return { baseUrl, stop: () => proc.kill() };
     } catch (e: unknown) {
-      // M3: only retry on connection-refused errors
+      // Only retry on connection-refused errors, not other failures
       if (e instanceof TypeError && (e.message.includes("ECONNREFUSED") || e.message.includes("ConnectionRefused") || e.message.includes("Unable to connect"))) {
         await Bun.sleep(100);
         continue;

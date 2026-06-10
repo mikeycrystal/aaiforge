@@ -24,9 +24,12 @@ Test names describe behavior, not the function being tested.
 |---|---|---|
 | 1 | Wall-clock waits (`setTimeout`, `sleep(N)`) | Await the actual signal / promise |
 | 2 | Hardcoded paths | Use `os.tmpdir()`, relative paths |
-| 3 | Permissive assertions (`not.toThrow()` as only assert) | Assert on observable state |
-| 4 | Test order dependence | Self-contained setup; clean up in `afterAll` |
-| 5 | Swallowed errors (`try {} catch {}`) | Re-throw with context or assert on the error |
+| 3 | Substring assertions on free-form text | Assert on structured output / side effects |
+| 4 | Permissive assertions (`not.toThrow()` as only assert) | Assert on observable state |
+| 5 | Test order dependence | Self-contained setup; clean up in `afterAll` |
+| 6 | Mocking internals at integration/e2e tier | Either write it as a unit test or use the real module |
+| 7 | Swallowed errors (`try {} catch {}`) | Re-throw with context or assert on the error |
+| 8 | Bumped timeouts to mask flakes | Diagnose root cause |
 
 ## Pre-merge checklist
 

@@ -84,4 +84,19 @@ describe("classifyFiles", () => {
     const result = classifyFiles(files, cfg);
     expect(result.changedTests).toHaveLength(0);
   });
+
+  test("excludes meta/config files from srcPaths", () => {
+    const files = [
+      { st: "M", path: "package.json" },
+      { st: "M", path: "tsconfig.json" },
+      { st: "M", path: ".gitignore" },
+      { st: "M", path: "CLAUDE.md" },
+      { st: "M", path: "extraction.json" },
+      { st: "M", path: "bun.lock" },
+      { st: "M", path: "README.md" },
+      { st: "M", path: "src/server.ts" },
+    ];
+    const result = classifyFiles(files, cfg);
+    expect(result.srcPaths).toEqual(["src/server.ts"]);
+  });
 });
