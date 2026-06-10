@@ -24,14 +24,11 @@ describe("create", () => {
   test("scaffolds a new repo with expected files", () => {
     run(["create", "web-app", name, TMP]);
     expect(existsSync(join(target, "src/server.ts"))).toBe(true);
-    expect(existsSync(join(target, "src/echo.ts"))).toBe(true);
     expect(existsSync(join(target, "extraction.json"))).toBe(true);
     expect(existsSync(join(target, "CLAUDE.md"))).toBe(true);
-    expect(existsSync(join(target, "CONVENTIONS.md"))).toBe(true);
     expect(existsSync(join(target, "mission-control/product_spec.md"))).toBe(true);
-    expect(existsSync(join(target, "tests/contract/echo.contract.test.ts"))).toBe(true);
-    expect(existsSync(join(target, "tests/ui/echo.browser.test.ts"))).toBe(true);
-    expect(existsSync(join(target, "tests/unit/echo.unit.test.ts"))).toBe(true);
+    expect(existsSync(join(target, "mission-control/testing-guidelines.md"))).toBe(true);
+    expect(existsSync(join(target, "tests/contract/health.contract.test.ts"))).toBe(true);
     expect(existsSync(join(target, ".git"))).toBe(true);
   });
 

@@ -1,17 +1,40 @@
-# CLAUDE.md — working in aaiforge
+# CLAUDE.md
 
-aaiforge is a spec-driven tool repo. `mission-control/product_spec.md` is the source of truth; change it
-before/with implementation. `mission-control/roadmap.md` lists the next slices in order.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Layout
-- `templates/web-app/` — the convention skeleton `create` scaffolds. **Editing the conventions for product
-  repos = editing this template.** Keep it always-green (`cd templates/web-app && bun run verify:repo`).
-- `extractor/extract.mjs` — the deterministic repo→task pipeline (two-tier: HTTP + UI). No LLM, ever.
-- `cli/` — thin `create` / `extract` entrypoints.
-- `out/` — gitignored scratch for generated tasks.
+## Source of truth
 
-## Rules
-- The extractor must stay **LLM-free**. A model only attempts/calibrates generated tasks downstream.
-- Template and extractor share ONE set of conventions — change them together so scaffold stays extractable.
-- `ai-provenance-app` is a living instance ≈ `templates/web-app` + product features; when its *skeleton/conventions*
-  change, fold them back into `templates/web-app`.
+[`mission-control/product_spec.md`](./mission-control/product_spec.md) defines what aaiforge is and how it
+should behave. [`mission-control/roadmap.md`](./mission-control/roadmap.md) lists the next slices in order.
+[`mission-control/testing-guidelines.md`](./mission-control/testing-guidelines.md) defines how we write and
+review tests.
+
+**Working with the spec:**
+- New features start as a brainstorm with the user and land in the spec **before** implementation.
+- When iterating on the spec, look at it as a whole. If sections feel awkwardly split, redundant, or could
+  be reorganized to make the next change easier, **propose a restructure to the user**. The spec should be
+  refactored intentionally over time, not frozen in its starting shape.
+- When implementation and spec disagree, **flag the gap as an open question for the user to resolve** — do
+  not silently pick which one to update.
+
+**Working with the roadmap:**
+- When the user parks an idea ("we may want X later", "park this"), capture it in `roadmap.md` along with
+  the **context of the discussion** (why it came up, what the trade-off was). Don't write a one-line title
+  alone — future-you needs the reasoning.
+- Treat `roadmap.md` as a living document, not a backlog of tickets. Re-order, merge, or remove items as
+  the product evolves.
+
+## Implementation phasing
+
+- Work in **vertical slices**. Each phase ends with something runnable end-to-end, however thin. Stub what
+  you don't have yet, then substitute.
+- **Run all phases to completion without interrupting the user.** Only stop in two cases:
+  1. All phases are done and the work is ready for review.
+  2. Genuinely stuck — cannot make further progress without input.
+- **Open questions, uncertainty, or design wobbles are NOT a reason to stop.** Make a reasonable choice,
+  note it, and keep going. The user runs review agents at the end and resolves these together.
+- No "checkpoint" / "tag" / "sign-off" phases — those happen when the user decides.
+
+## Testing
+
+See [`mission-control/testing-guidelines.md`](./mission-control/testing-guidelines.md).

@@ -12,10 +12,7 @@
     "test:ui": "bun test tests/ui",
     "verify:repo": "bun test"
   },
-  "devDependencies": {
-    "@happy-dom/global-registrator": "^20.10.2",
-    "playwright": "^1.60.0"
-  },
+  "devDependencies": {},
   "dependencies": {
     "elysia": "^1.4.28"
   }

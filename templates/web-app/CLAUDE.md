@@ -1,25 +1,41 @@
-# CLAUDE.md — how to develop this repo so it stays extractable
+# CLAUDE.md
 
-This repo is a **task compiler**: every feature/bugfix commit must remain auto-extractable into a
-fair SWE-Bench task. Follow these rules (full rationale in `CONVENTIONS.md`). Before committing,
-`bun run verify:repo` must pass — that is the gate.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## When adding a feature / fixing a bug
-1. **Spec first.** Update `mission-control/product_spec.md` (intent + the **exact deterministic
-   formula**, never "do X well") **in the same commit** as the code.
-2. **Add a contract test** under `tests/contract/` for the new behavior. Prefer **adding a new
-   `*.contract.test.ts` file** rather than editing existing ones (keeps the commit additive, so the
-   extractor cleanly derives FAIL_TO_PASS = your new tests, PASS_TO_PASS = the rest).
-3. **Contract tests talk HTTP only — never `import` from `src/`.** Boot the server via
-   `tests/contract/boot.ts` and `fetch`. (Enforced by `aaiforge verify`.)
-4. **Stay deterministic.** No `Date.now()`, `Math.random()`, `new Date()`, or network in `src/`
-   request handling. Round numeric outputs to fixed precision in the spec.
-5. **Keep it green & atomic.** One feature per commit; `bun run verify:repo` green before commit
-   (so every parent is a valid `base_commit`).
-6. **Internal white-box tests** go in `tests/unit/` (may import `src/`). They are for repo quality
-   and are **never** used as task verifiers.
+## Source of truth
 
-## Provenance
-Author features by hand or with **Avocado/MetaCode** — not Claude/GPT/Gemini — because `src/` and
-the spec become visible to the model-under-test in extracted tasks (3P-LLM content is disallowed
-there). Claude/GPT may help with tooling, tests, and this file.
+[`mission-control/product_spec.md`](./mission-control/product_spec.md) defines what this app is and how it
+should behave. [`mission-control/roadmap.md`](./mission-control/roadmap.md) lists the next slices in order.
+[`mission-control/testing-guidelines.md`](./mission-control/testing-guidelines.md) defines how we write and
+review tests.
+
+**Working with the spec:**
+- New features start as a brainstorm with the user and land in the spec **before** implementation.
+- When iterating on the spec, look at it as a whole. If sections feel awkwardly split, redundant, or could
+  be reorganized to make the next change easier, **propose a restructure to the user**.
+- When implementation and spec disagree, **flag the gap as an open question for the user to resolve** — do
+  not silently pick which one to update.
+- The spec owns *what* the product does and the *why* behind decisions. Implementation specifics live in
+  code; reference them from the spec only when the wire shape or user-visible contract depends on them.
+
+**Working with the roadmap:**
+- When the user parks an idea ("we may want X later", "park this"), capture it in `roadmap.md` along with
+  the **context of the discussion** (why it came up, what the trade-off was). Don't write a one-line title
+  alone — future-you needs the reasoning.
+- Treat `roadmap.md` as a living document, not a backlog of tickets. Re-order, merge, or remove items as
+  the product evolves.
+
+## Implementation phasing
+
+- Work in **vertical slices**. Each phase ends with something runnable end-to-end, however thin. Stub what
+  you don't have yet, then substitute.
+- **Run all phases to completion without interrupting the user.** Only stop in two cases:
+  1. All phases are done and the work is ready for review.
+  2. Genuinely stuck — cannot make further progress without input.
+- **Open questions, uncertainty, or design wobbles are NOT a reason to stop.** Make a reasonable choice,
+  note it, and keep going. The user runs review agents at the end and resolves these together.
+- No "checkpoint" / "tag" / "sign-off" phases — those happen when the user decides.
+
+## Testing
+
+See [`mission-control/testing-guidelines.md`](./mission-control/testing-guidelines.md).

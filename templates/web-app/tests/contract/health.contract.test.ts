@@ -1,0 +1,19 @@
+import { test, expect, beforeAll, afterAll } from "bun:test";
+import { startServer, type Server } from "./boot.ts";
+
+let srv: Server;
+beforeAll(async () => { srv = await startServer(4811); });
+afterAll(() => srv?.stop());
+
+test("health returns {ok:true}", async () => {
+  const r = await fetch(srv.baseUrl + "/api/health");
+  expect(r.status).toBe(200);
+  expect(await r.json()).toEqual({ ok: true });
+});
+
+test("root serves the UI", async () => {
+  const r = await fetch(srv.baseUrl + "/");
+  expect(r.status).toBe(200);
+  const html = await r.text();
+  expect(html).toContain("Server is up");
+});
