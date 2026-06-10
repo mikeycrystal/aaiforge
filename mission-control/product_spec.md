@@ -10,47 +10,51 @@ become fair, solvable, validation-passing benchmark tasks (SWE-Bench Licensed fo
 ## 2. Glossary
 
 - **Product repo** — a convention-following web app (1 backend + 1 frontend) that aaiforge scaffolds.
-- **Convention** — a repo-level discipline (spec-first, black-box tests, determinism, etc.) that makes
-  every commit extractable.
 - **Task** — the generated SWE-Bench-Licensed benchmark artifact.
 
-## 3. CLI
+## 3. Starting a new project
 
-### `create web-app <name> [dest]`
-Scaffold a new product repo. Sets the project name, initializes git, and prints the next steps.
-Exits 1 if the target already exists; exits 2 on bad arguments.
+The user runs `aaiforge create web-app <name> [dest]`.
 
-### `extract <repo> <commit>`
-Extract one commit of a product repo into a SWE-Bench task. Extraction is fully deterministic and
-LLM-free. Exits non-zero if extraction fails (e.g. no tests go red→green for that commit).
+- A new product repo appears at `<dest>/<name>` (default dest = current directory), initialized with git.
+- The repo contains a minimal runnable web app (backend health endpoint + static frontend page), a
+  product spec, a roadmap, a testing-guidelines document, an authoring guide, a manifest for the
+  extractor, and a contract test for the health endpoint.
+- Every line in the generated repo is useful — there is no demo/example feature to delete.
+- The user's next step is: install dependencies, run `verify:repo` to confirm everything is green,
+  then start building features (spec-first).
+- If the target directory already exists, the command fails (exit 1).
+- If arguments are invalid, the command prints usage and exits (exit 2).
 
-### `verify <repo>`
-Check that a product repo conforms to the conventions. Intended for the product repo's own pre-commit
-hooks and CI. Verifies that tests are black-box, implementation is deterministic, the manifest is
-valid, and each feature commit includes a corresponding test change. Exits 0 on pass, 1 on failure
-with diagnostic output.
+## 4. Extracting a task from a commit
 
-## 4. Conventions
+The user runs `aaiforge extract <repo> <commit>`.
 
-The scaffolder produces repos that follow these; `verify` enforces them; `extract` relies on them.
+**Preconditions** (the conventions the product repo must follow):
+- The spec defines exact, deterministic behavior and is updated in the same commit as the code.
+- Extraction-eligible tests (API + browser tiers) are black-box — they hit the external surface and
+  never import implementation internals.
+- Implementation code is deterministic (no random/clock/network calls).
+- The repo has a uniform boot command and a health endpoint (`GET /api/health → 200 {ok:true}`).
+- Each feature commit is atomic (one feature, tests green before and after).
+- The repo declares its boot command, spec file, and test tiers in a manifest.
 
-1. **Spec-first.** The spec defines exact, deterministic behavior and must be updated in the same
-   commit as the implementation.
-2. **Black-box tests.** Extraction-eligible tests talk to the product through its external surface
-   (HTTP or rendered UI) and never import implementation internals. This makes the verifier fair to
-   any correct implementation.
-3. **Determinism.** No nondeterministic calls in implementation code. Numeric outputs use fixed
-   precision declared in the spec.
-4. **Uniform boot + health.** One declared start command and one health endpoint
-   (`GET /api/health → 200 {ok:true}`).
-5. **Atomic, always-green commits.** One feature per commit; tests green before and after.
-6. **Manifest.** Each repo declares its boot command, spec file, and test tiers in a manifest —
-   no additional configuration needed.
-7. **Test tiers.** Three tiers: black-box HTTP (extraction-eligible), black-box browser
-   (extraction-eligible), and internal unit tests (never used as task verifiers).
+**What happens:**
+- The extractor reads the manifest, diffs the commit against its parent, classifies files by role
+  (spec, implementation, tests), and derives which tests go red→green for this commit.
+- A complete SWE-Bench task directory is emitted: environment (repo at the parent + spec applied),
+  instruction (derived from the spec change), gold patch (hidden), test patch (hidden, injected at
+  grade time), grading lists (FAIL_TO_PASS, PASS_TO_PASS).
+- The entire process is deterministic and uses no LLM.
+- If the commit has no tests that go red→green, extraction fails (exit non-zero).
 
-## 5. Provenance
+## 5. Verifying a repo is extractable
 
-Model-visible content (implementation code, spec, UI) must be authored with approved tools
-(Avocado/MetaCode or by hand). Third-party LLM-generated content in agent-visible files is
-prohibited. Claude/GPT may help with tests, tooling, and aaiforge itself.
+The user runs `aaiforge verify <repo>`.
+
+- Checks that the manifest is valid (declared paths exist, required fields present).
+- Checks that extraction-eligible tests do not import implementation internals.
+- Checks that implementation code has no nondeterministic calls.
+- Checks that feature/fix commits include a corresponding test change.
+- Exits 0 on pass, 1 on failure with diagnostic output listing each violation.
+- Intended for the product repo's own pre-commit hooks and CI.

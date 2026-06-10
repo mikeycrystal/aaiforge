@@ -1,20 +1,19 @@
 #!/usr/bin/env bun
-// Thin CLI. Three modes:
-//   create  — scaffold a convention-following product repo from a template
-//   extract — deterministically turn one product-repo commit into a SWE-Bench task
-//   verify  — check that a product repo conforms to the conventions
+// aaiforge CLI — three modes: create, extract, verify.
+// All logic is TypeScript, imported directly (no subprocess indirection).
 
 import { cpSync, existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { join, basename, dirname, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { extract } from "../extractor/index.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const [cmd, ...rest] = process.argv.slice(2);
 
 // ────────────────────────────── create ──────────────────────────────
 
-function create() {
+function doCreate() {
   const [kind, name, dest] = rest;
   if (kind !== "web-app" || !name) { console.error("usage: aaiforge create web-app <name> [dest]"); process.exit(2); }
   const tpl = join(ROOT, "templates", kind);
@@ -32,30 +31,31 @@ function create() {
 
 // ────────────────────────────── extract ──────────────────────────────
 
-function extract() {
+function doExtract() {
   const [repo, commit] = rest;
   if (!repo || !commit) { console.error("usage: aaiforge extract <repo> <commit>"); process.exit(2); }
   const out = join(ROOT, "out", `${basename(resolve(repo))}-${commit.slice(0, 7)}`);
-  execFileSync("node", [join(ROOT, "extractor", "extract.mjs"), resolve(repo), commit, out], { stdio: "inherit" });
+  const result = extract(resolve(repo), commit, out);
   console.log(`task -> ${out}`);
+  console.log(`FAIL_TO_PASS: ${result.FAIL_TO_PASS.length}  PASS_TO_PASS: ${result.PASS_TO_PASS.length}`);
 }
 
 // ────────────────────────────── verify ──────────────────────────────
 
-function verify() {
+function doVerify() {
   const repoArg = rest[0] || ".";
   const repo = resolve(repoArg);
   const errs: string[] = [];
   const manifestPath = join(repo, "extraction.json");
   if (!existsSync(manifestPath)) { console.error(`no extraction.json in ${repo}`); process.exit(1); }
   const cfg = JSON.parse(readFileSync(manifestPath, "utf8"));
-  const ctDir = cfg.test_tiers?.contract;
+  const apiDir = cfg.test_tiers?.api || cfg.test_tiers?.contract;
   const uiDir = cfg.test_tiers?.ui;
   const unitDir = cfg.test_tiers?.unit;
   const specFile = cfg.spec_file;
 
-  // (1) manifest validity: declared paths exist, required fields present
-  for (const [k, p] of [["spec_file", specFile], ["test_tiers.contract", ctDir],
+  // (1) manifest validity
+  for (const [k, p] of [["spec_file", specFile], ["test_tiers.api", apiDir],
     ["test_tiers.ui", uiDir], ["test_tiers.unit", unitDir]] as const) {
     if (!p || !existsSync(join(repo, p))) errs.push(`manifest: ${k} -> "${p}" missing`);
   }
@@ -63,19 +63,19 @@ function verify() {
     if (!cfg[k]) errs.push(`manifest: missing ${k}`);
   }
 
-  // (2) no src/ imports in extraction-eligible tests (contract + browser)
+  // (2) no src/ imports in extraction-eligible tests
   const targets: string[] = [];
-  const ctAbs = join(repo, ctDir || "");
-  const uiAbs = join(repo, uiDir || "");
-  if (ctDir && existsSync(ctAbs)) {
-    for (const f of readdirSync(ctAbs)) if (f.endsWith(".ts")) targets.push(join(ctAbs, f));
-  }
-  if (uiDir && existsSync(uiAbs)) {
-    for (const f of readdirSync(uiAbs)) if (f.endsWith(".browser.test.ts")) targets.push(join(uiAbs, f));
+  for (const dir of [apiDir, uiDir].filter(Boolean)) {
+    const abs = join(repo, dir!);
+    if (!existsSync(abs)) continue;
+    for (const f of readdirSync(abs)) {
+      if (dir === uiDir && !f.endsWith(".browser.test.ts")) continue;
+      if (f.endsWith(".ts")) targets.push(join(abs, f));
+    }
   }
   for (const f of targets) {
     if (/from\s+["'][^"']*\/src\//.test(readFileSync(f, "utf8"))) {
-      errs.push(`black-box: ${f.replace(repo + "/", "")} imports from src/ (extraction-eligible tests must not)`);
+      errs.push(`black-box: ${f.replace(repo + "/", "")} imports from src/`);
     }
   }
 
@@ -86,7 +86,7 @@ function verify() {
     for (const e of readdirSync(dir)) {
       const p = join(dir, e);
       if (statSync(p).isDirectory()) { walkSrc(p); continue; }
-      if (!p.endsWith(".ts")) continue;
+      if (!p.endsWith(".ts") && !p.endsWith(".tsx")) continue;
       const src = readFileSync(p, "utf8");
       for (const re of banned) {
         if (re.test(src)) errs.push(`determinism: ${p.replace(repo + "/", "")} uses ${re}`);
@@ -95,7 +95,7 @@ function verify() {
   }
   if (existsSync(srcDir)) walkSrc(srcDir);
 
-  // (4) commit-shape: feat/fix touching src must add/change a contract OR ui test
+  // (4) commit-shape: feat/fix touching src must also touch an api or ui test
   try {
     const subj = execFileSync("git", ["-C", repo, "log", "-1", "--format=%s", "HEAD"], { encoding: "utf8" }).trim();
     if (/^(feat|fix)(\(|!|:)/i.test(subj)) {
@@ -103,9 +103,9 @@ function verify() {
         .trim().split("\n").filter(Boolean);
       const touchesSrc = ns.some(f => f.startsWith("src/"));
       const touchesTest = ns.some(f =>
-        (ctDir && f.startsWith(ctDir + "/")) || (uiDir && f.startsWith(uiDir + "/")));
+        (apiDir && f.startsWith(apiDir + "/")) || (uiDir && f.startsWith(uiDir + "/")));
       if (touchesSrc && !touchesTest) {
-        errs.push(`commit-shape: feat/fix changes src/ but adds no ${ctDir}/ or ${uiDir}/ test`);
+        errs.push(`commit-shape: feat/fix changes src/ but adds no api or ui test`);
       }
     }
   } catch { /* first commit / shallow — skip */ }
@@ -119,7 +119,7 @@ function verify() {
 
 // ────────────────────────────── dispatch ──────────────────────────────
 
-if (cmd === "create") create();
-else if (cmd === "extract") extract();
-else if (cmd === "verify") verify();
+if (cmd === "create") doCreate();
+else if (cmd === "extract") doExtract();
+else if (cmd === "verify") doVerify();
 else { console.error("usage: aaiforge <create|extract|verify> ..."); process.exit(2); }

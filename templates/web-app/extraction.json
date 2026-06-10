@@ -4,9 +4,9 @@
   "health_path": "/api/health",
   "spec_file": "mission-control/product_spec.md",
   "test_tiers": {
-    "contract": "tests/contract",
     "ui": "tests/ui",
-    "unit": "tests/unit"
+    "unit": "tests/unit",
+    "api": "tests/api"
   },
   "install_cmd": "bun install"
 }

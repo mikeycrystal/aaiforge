@@ -28,7 +28,7 @@ describe("create", () => {
     expect(existsSync(join(target, "CLAUDE.md"))).toBe(true);
     expect(existsSync(join(target, "mission-control/product_spec.md"))).toBe(true);
     expect(existsSync(join(target, "mission-control/testing-guidelines.md"))).toBe(true);
-    expect(existsSync(join(target, "tests/contract/health.contract.test.ts"))).toBe(true);
+    expect(existsSync(join(target, "tests/api/health.contract.test.ts"))).toBe(true);
     expect(existsSync(join(target, ".git"))).toBe(true);
   });
 
@@ -73,16 +73,16 @@ describe("verify", () => {
 // ──────────────────────── extract ────────────────────────
 
 describe("extract", () => {
-  const fixtureRepo = join(ROOT, "tests/fixtures/mini-repo");
-  const featSha = execFileSync("git", ["-C", fixtureRepo, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
+  const mockRepo = join(ROOT, "tests/data/mini-repo");
+  const featSha = execFileSync("git", ["-C", mockRepo, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
   const outDir = join(ROOT, "out", `mini-repo-${featSha}`);
 
   afterAll(() => { rmSync(outDir, { recursive: true, force: true }); });
 
   // TODO: extract integration tests require the extractor to support `bun test` repos
   // (currently uses `node --test`). Skipped until extractor consolidation (roadmap #2).
-  test.skip("extracts a SWE-Bench task from a fixture commit", () => {
-    run(["extract", fixtureRepo, featSha]);
+  test.skip("extracts a SWE-Bench task from a mock-input commit", () => {
+    run(["extract", mockRepo, featSha]);
     expect(existsSync(join(outDir, "tests/config.json"))).toBe(true);
     expect(existsSync(join(outDir, "solution/gold.patch"))).toBe(true);
     expect(existsSync(join(outDir, "environment/Dockerfile"))).toBe(true);
@@ -91,7 +91,7 @@ describe("extract", () => {
 
   test.skip("config.json has correct base_commit and non-empty patches", () => {
     const cfg = JSON.parse(readFileSync(join(outDir, "tests/config.json"), "utf8"));
-    const baseSha = execFileSync("git", ["-C", fixtureRepo, "rev-parse", `${featSha}^`], { encoding: "utf8" }).trim();
+    const baseSha = execFileSync("git", ["-C", mockRepo, "rev-parse", `${featSha}^`], { encoding: "utf8" }).trim();
     expect(cfg.base_commit).toBe(baseSha);
     expect(cfg.patch.length).toBeGreaterThan(0);
     expect(cfg.test_patch.length).toBeGreaterThan(0);
