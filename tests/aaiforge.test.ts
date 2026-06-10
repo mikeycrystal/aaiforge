@@ -1,7 +1,8 @@
 import { test, expect, beforeAll, afterAll, describe } from "bun:test";
-import { existsSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, mkdirSync, writeFileSync, mkdtempSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 
 const ROOT = resolve(import.meta.dir, "..");
 const CLI = join(ROOT, "cli", "aaiforge.ts");
@@ -24,12 +25,56 @@ function expectExitCode(args: string[], code: number, opts?: { cwd?: string }) {
   }
 }
 
-const TMP = join(ROOT, "out", "_test_tmp");
+/** Create a minimal mock repo with extraction.json, spec, src, and test dirs. */
+function createMockRepo(dir: string): void {
+  mkdirSync(join(dir, "mission-control"), { recursive: true });
+  mkdirSync(join(dir, "src"), { recursive: true });
+  mkdirSync(join(dir, "tests/api"), { recursive: true });
+  mkdirSync(join(dir, "tests/ui"), { recursive: true });
+  mkdirSync(join(dir, "tests/unit"), { recursive: true });
+  writeFileSync(join(dir, "tests/ui/.gitkeep"), "");
+  writeFileSync(join(dir, "tests/unit/.gitkeep"), "");
 
-beforeAll(() => { mkdirSync(TMP, { recursive: true }); });
+  writeFileSync(join(dir, "extraction.json"), JSON.stringify({
+    runtime: "bun", boot_cmd: "PORT=${PORT} bun src/server.ts", health_path: "/api/health",
+    spec_file: "mission-control/product_spec.md",
+    test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
+    install_cmd: "bun install",
+  }, null, 2));
+
+  writeFileSync(join(dir, "package.json"), JSON.stringify({
+    name: "mini", type: "module",
+    scripts: { start: "bun src/server.ts", test: "bun test" },
+  }, null, 2));
+
+  writeFileSync(join(dir, "mission-control/product_spec.md"),
+    "# Mini -- Spec\n\n## Backend\n\n- `GET /api/health` -> `200 {ok: true}`.\n");
+
+  writeFileSync(join(dir, "src/server.ts"),
+    `const srv = Bun.serve({\n  port: Number(process.env.PORT ?? 3000),\n  routes: {\n    "/api/health": () => Response.json({ ok: true }),\n  },\n});\nconsole.log(JSON.stringify({ msg: "listening", port: srv.port }));\n`);
+
+  // Simplified single-line boot.ts -- a minimal version of the template's boot.ts
+  // that is sufficient for the mock repo's test suite.
+  writeFileSync(join(dir, "tests/api/boot.ts"),
+    `export interface Server { baseUrl: string; stop: () => void; }\n\nexport async function startServer(): Promise<Server> {\n  const p = Bun.spawn(["bun", "src/server.ts"], {\n    env: { ...process.env, PORT: "0" },\n    stdout: "pipe", stderr: "ignore",\n  });\n  const reader = p.stdout.getReader();\n  const decoder = new TextDecoder();\n  let buf = "";\n  let port: number | undefined;\n  for (let i = 0; i < 80; i++) {\n    const { value, done } = await reader.read();\n    if (done) break;\n    buf += decoder.decode(value, { stream: true });\n    const nlIdx = buf.indexOf("\\n");\n    if (nlIdx !== -1) {\n      try { port = JSON.parse(buf.slice(0, nlIdx)).port; break; } catch {}\n    }\n    await Bun.sleep(100);\n  }\n  reader.releaseLock();\n  if (!port) { p.kill(); throw new Error("server did not report its port"); }\n  const baseUrl = \`http://127.0.0.1:\${port}\`;\n  for (let i = 0; i < 80; i++) {\n    try { const r = await fetch(baseUrl + "/api/health"); if (r.ok) return { baseUrl, stop: () => p.kill() }; } catch { /* retry */ }\n    await Bun.sleep(100);\n  }\n  p.kill();\n  throw new Error("timeout");\n}\n`);
+
+  writeFileSync(join(dir, "tests/api/health.api.test.ts"),
+    `import { test, expect, beforeAll, afterAll } from "bun:test";\nimport { startServer, type Server } from "./boot.ts";\n\nlet srv: Server;\nbeforeAll(async () => { srv = await startServer(); });\nafterAll(() => srv?.stop());\n\ntest("health", async () => {\n  const r = await fetch(srv.baseUrl + "/api/health");\n  expect(r.status).toBe(200);\n});\n`);
+}
+
+const TMP = mkdtempSync(join(tmpdir(), "aaiforge-test-"));
+
 afterAll(() => { rmSync(TMP, { recursive: true, force: true }); });
 
-// ──────────────────────── create ────────────────────────
+// -- dispatch --
+
+describe("dispatch", () => {
+  test("unknown command exits 2", () => {
+    expectExitCode(["badcmd"], 2);
+  });
+});
+
+// -- create --
 
 describe("create", () => {
   const name = "test-app-scaffold";
@@ -71,7 +116,7 @@ describe("create", () => {
   });
 });
 
-// ──────────────────────── verify ────────────────────────
+// -- verify --
 
 describe("verify", () => {
   test("passes on a conforming repo (the template itself)", () => {
@@ -89,7 +134,9 @@ describe("verify", () => {
     }
   });
 
-  // Verify detects test files that import from src/
+  // Verify detects test files that import from src/.
+  // Note: app.ui.test.ts is allowed to import from src/ because it is a *.ui.test.ts file
+  // (not a *.browser.test.ts file), so it is not extraction-eligible and not scanned.
   test("fails when a test imports from src/", () => {
     const repo = join(TMP, "verify-src-import");
     rmSync(repo, { recursive: true, force: true });
@@ -195,7 +242,7 @@ describe("verify", () => {
   });
 });
 
-// ──────────────────────── extract ────────────────────────
+// -- extract --
 
 describe("extract", () => {
   // Create mini-repo programmatically instead of using a committed git repo fixture
@@ -206,41 +253,7 @@ describe("extract", () => {
 
   beforeAll(() => {
     rmSync(mockRepo, { recursive: true, force: true });
-    mkdirSync(join(mockRepo, "mission-control"), { recursive: true });
-    mkdirSync(join(mockRepo, "src"), { recursive: true });
-    mkdirSync(join(mockRepo, "tests/api"), { recursive: true });
-    mkdirSync(join(mockRepo, "tests/ui"), { recursive: true });
-    mkdirSync(join(mockRepo, "tests/unit"), { recursive: true });
-    // Add .gitkeep so git tracks empty dirs
-    writeFileSync(join(mockRepo, "tests/ui/.gitkeep"), "");
-    writeFileSync(join(mockRepo, "tests/unit/.gitkeep"), "");
-
-    // extraction.json
-    writeFileSync(join(mockRepo, "extraction.json"), JSON.stringify({
-      runtime: "bun", boot_cmd: "PORT=${PORT} bun src/server.ts", health_path: "/api/health",
-      spec_file: "mission-control/product_spec.md",
-      test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
-      install_cmd: "bun install",
-    }, null, 2));
-
-    writeFileSync(join(mockRepo, "package.json"), JSON.stringify({
-      name: "mini", type: "module",
-      scripts: { start: "bun src/server.ts", test: "bun test" },
-    }, null, 2));
-
-    writeFileSync(join(mockRepo, "mission-control/product_spec.md"),
-      "# Mini — Spec\n\n## Backend\n\n- `GET /api/health` -> `200 {ok: true}`.\n");
-
-    // Base server (dynamic port, prints port as JSON to stdout for boot.ts)
-    writeFileSync(join(mockRepo, "src/server.ts"),
-      `const srv = Bun.serve({\n  port: Number(process.env.PORT ?? 3000),\n  routes: {\n    "/api/health": () => Response.json({ ok: true }),\n  },\n});\nconsole.log(JSON.stringify({ msg: "listening", port: srv.port }));\n`);
-
-    // boot.ts with dynamic port
-    writeFileSync(join(mockRepo, "tests/api/boot.ts"),
-      `export interface Server { baseUrl: string; stop: () => void; }\n\nexport async function startServer(): Promise<Server> {\n  const p = Bun.spawn(["bun", "src/server.ts"], {\n    env: { ...process.env, PORT: "0" },\n    stdout: "pipe", stderr: "ignore",\n  });\n  const reader = p.stdout.getReader();\n  const decoder = new TextDecoder();\n  let buf = "";\n  let port: number | undefined;\n  for (let i = 0; i < 80; i++) {\n    const { value, done } = await reader.read();\n    if (done) break;\n    buf += decoder.decode(value, { stream: true });\n    const nlIdx = buf.indexOf("\\n");\n    if (nlIdx !== -1) {\n      try { port = JSON.parse(buf.slice(0, nlIdx)).port; break; } catch {}\n    }\n    await Bun.sleep(100);\n  }\n  reader.releaseLock();\n  if (!port) { p.kill(); throw new Error("server did not report its port"); }\n  const baseUrl = \`http://127.0.0.1:\${port}\`;\n  for (let i = 0; i < 80; i++) {\n    try { const r = await fetch(baseUrl + "/api/health"); if (r.ok) return { baseUrl, stop: () => p.kill() }; } catch { /* retry */ }\n    await Bun.sleep(100);\n  }\n  p.kill();\n  throw new Error("timeout");\n}\n`);
-
-    writeFileSync(join(mockRepo, "tests/api/health.api.test.ts"),
-      `import { test, expect, beforeAll, afterAll } from "bun:test";\nimport { startServer, type Server } from "./boot.ts";\n\nlet srv: Server;\nbeforeAll(async () => { srv = await startServer(); });\nafterAll(() => srv?.stop());\n\ntest("health", async () => {\n  const r = await fetch(srv.baseUrl + "/api/health");\n  expect(r.status).toBe(200);\n});\n`);
+    createMockRepo(mockRepo);
 
     // Initialize git repo and create base commit
     execFileSync("git", ["init", "-q"], { cwd: mockRepo });
@@ -252,7 +265,7 @@ describe("extract", () => {
 
     // Now add the feat commit: greet feature
     writeFileSync(join(mockRepo, "mission-control/product_spec.md"),
-      "# Mini — Spec\n\n## Backend\n\n- `GET /api/health` -> `200 {ok: true}`.\n\n## Feature: greet\n\n- `greet(name)` returns `{ greeting: \"hello <name>\" }`.\n");
+      "# Mini -- Spec\n\n## Backend\n\n- `GET /api/health` -> `200 {ok: true}`.\n\n## Feature: greet\n\n- `greet(name)` returns `{ greeting: \"hello <name>\" }`.\n");
 
     writeFileSync(join(mockRepo, "src/greet.ts"),
       `export function greet(name: string): { greeting: string } {\n  return { greeting: "hello " + name };\n}\n`);
@@ -301,5 +314,24 @@ describe("extract", () => {
   test("PASS_TO_PASS contains the pre-existing health test", () => {
     const cfg = JSON.parse(readFileSync(join(outDir, "tests/config.json"), "utf8"));
     expect(cfg.pass_to_pass.some((t: string) => t.toLowerCase().includes("health"))).toBe(true);
+  });
+
+  test("exits 1 for non-existent repo path", () => {
+    expectExitCode(["extract", "/tmp/does-not-exist-aaiforge-test", "abc1234"], 1);
+  });
+
+  test("exits 1 for repo with invalid extraction.json", () => {
+    const bad = join(TMP, "bad-extract-repo");
+    rmSync(bad, { recursive: true, force: true });
+    mkdirSync(bad, { recursive: true });
+    writeFileSync(join(bad, "extraction.json"), "NOT VALID JSON");
+    execFileSync("git", ["init", "-q"], { cwd: bad });
+    execFileSync("git", ["-C", bad, "add", "."]);
+    execFileSync("git", ["-C", bad, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "init"]);
+    try {
+      expectExitCode(["extract", bad, "HEAD"], 1);
+    } finally {
+      rmSync(bad, { recursive: true, force: true });
+    }
   });
 });

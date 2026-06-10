@@ -10,7 +10,8 @@
     "test": "bun test",
     "test:api": "bun test tests/api",
     "test:ui": "bun test tests/ui",
-    "verify:repo": "bun test"
+    "verify:repo": "bun test",
+    "test:unit": "bun test tests/unit"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^20.10.2",

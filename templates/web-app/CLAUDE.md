@@ -40,3 +40,21 @@ review tests.
 ## Testing
 
 See [`mission-control/testing-guidelines.md`](./mission-control/testing-guidelines.md).
+
+## Extraction conventions
+
+This repo is structured so that each spec-driven commit can be automatically extracted into a
+SWE-Bench task by `aaiforge extract`. To keep extraction working:
+
+- **`extraction.json`** declares the boot command, spec file path, and test tier directories.
+  Keep it in sync if you move or rename any of these.
+- **Test tiers:** API tests (`tests/api/`) and browser tests (`tests/ui/*.browser.test.ts`) are
+  extraction-eligible -- they must be black-box (never `import` from `src/`). Unit tests
+  (`tests/unit/`) and UI-local tests (`tests/ui/*.ui.test.ts`) may import internals.
+- **`tests/api/boot.ts`** starts the server on a dynamic port and waits for `/api/health` to
+  respond. All API tests use it via `startServer()`.
+- **Determinism:** implementation code in `src/` must not use `Date.now()`, `Math.random()`,
+  `crypto.randomUUID()`, `performance.now()`, or similar nondeterministic calls.
+- Run `aaiforge verify` to check all of the above before extracting.
+- **`verify:repo`** (the npm script) runs `bun test` -- it checks that tests pass. It is
+  separate from `aaiforge verify`, which is a structural check for extraction conventions.

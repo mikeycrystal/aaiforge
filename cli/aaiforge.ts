@@ -12,7 +12,23 @@ import type { ExtractionManifest } from "../extractor/types.ts";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const [cmd, ...rest] = process.argv.slice(2);
 
-// ──────────────────────────── create ────────────────────────────
+// -- helpers --
+
+/** Recursively walk a directory, yielding absolute paths of all files. */
+function walkDir(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const p = join(dir, entry);
+    if (statSync(p).isDirectory()) {
+      results.push(...walkDir(p));
+    } else {
+      results.push(p);
+    }
+  }
+  return results;
+}
+
+// -- create --
 
 function doCreate() {
   const [kind, name, dest] = rest;
@@ -30,7 +46,7 @@ function doCreate() {
   console.log(`next: cd ${target} && bun install && bun run verify:repo`);
 }
 
-// ──────────────────────────── extract ────────────────────────────
+// -- extract --
 
 function doExtract() {
   const [repo, commit] = rest;
@@ -49,7 +65,7 @@ function doExtract() {
   }
 }
 
-// ──────────────────────────── verify ────────────────────────────
+// -- verify --
 
 function doVerify() {
   const repoArg = rest[0] || ".";
@@ -58,7 +74,7 @@ function doVerify() {
   const manifestPath = join(repo, "extraction.json");
   if (!existsSync(manifestPath)) { console.error(`no extraction.json in ${repo}`); process.exit(1); }
   const cfg: ExtractionManifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  const apiDir = cfg.test_tiers?.api || cfg.test_tiers?.contract;
+  const apiDir = cfg.test_tiers?.api;
   const uiDir = cfg.test_tiers?.ui;
   const unitDir = cfg.test_tiers?.unit;
   const specFile = cfg.spec_file;
@@ -72,30 +88,32 @@ function doVerify() {
     if (!cfg[k as keyof ExtractionManifest]) errs.push(`manifest: missing ${k}`);
   }
 
-  // (2) no src/ imports in extraction-eligible tests (only scan *.test.ts files)
-  const targets: string[] = [];
+  // (2) no src/ imports in extraction-eligible tests (recurse into subdirs)
   for (const dir of [apiDir, uiDir].filter(Boolean)) {
     const abs = join(repo, dir!);
     if (!existsSync(abs)) continue;
-    for (const f of readdirSync(abs)) {
+    for (const f of walkDir(abs)) {
       if (dir === uiDir && !f.endsWith(".browser.test.ts")) continue;
       if (dir === apiDir && !f.endsWith(".test.ts")) continue;
-      if (f.endsWith(".test.ts")) targets.push(join(abs, f));
-    }
-  }
-  for (const f of targets) {
-    if (/from\s+["'][^"']*\/src\//.test(readFileSync(f, "utf8"))) {
-      errs.push(`black-box: ${f.replace(repo + "/", "")} imports from src/`);
+      if (/from\s+["'][^"']*\/src\//.test(readFileSync(f, "utf8"))) {
+        errs.push(`black-box: ${f.replace(repo + "/", "")} imports from src/`);
+      }
     }
   }
 
   // (3) determinism in src/
+  // Best-effort: catches common nondeterministic calls but is not exhaustive.
   const srcDir = join(repo, "src");
-  const banned = [/\bDate\.now\s*\(/, /\bMath\.random\s*\(/, /new Date\s*\(\s*\)/];
-  function walkSrc(dir: string) {
-    for (const e of readdirSync(dir)) {
-      const p = join(dir, e);
-      if (statSync(p).isDirectory()) { walkSrc(p); continue; }
+  const banned = [
+    /\bDate\.now\s*\(/,
+    /\bMath\.random\s*\(/,
+    /new Date\s*\(\s*\)/,
+    /\bcrypto\.randomUUID\s*\(/,
+    /\bcrypto\.getRandomValues\s*\(/,
+    /\bperformance\.now\s*\(/,
+  ];
+  if (existsSync(srcDir)) {
+    for (const p of walkDir(srcDir)) {
       if (!p.endsWith(".ts") && !p.endsWith(".tsx")) continue;
       const src = readFileSync(p, "utf8");
       for (const re of banned) {
@@ -103,7 +121,6 @@ function doVerify() {
       }
     }
   }
-  if (existsSync(srcDir)) walkSrc(srcDir);
 
   // (4) commit-shape: feat/fix touching src must also touch an api or ui test
   // Only run if repo is a standalone git repo (has its own .git)
@@ -132,7 +149,7 @@ function doVerify() {
   console.log("verify OK");
 }
 
-// ──────────────────────────── dispatch ────────────────────────────
+// -- dispatch --
 
 if (cmd === "create") doCreate();
 else if (cmd === "extract") doExtract();

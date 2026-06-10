@@ -23,7 +23,7 @@ export function classifyFiles(
   nameStatus: Array<{ st: string; path: string }>,
   cfg: Pick<ExtractionManifest, "spec_file" | "test_tiers">
 ) {
-  const apiDir = cfg.test_tiers.api || cfg.test_tiers.contract || "tests/api";
+  const apiDir = cfg.test_tiers.api || "tests/api";
   const uiDir = cfg.test_tiers.ui || "tests/ui";
   const unitDir = cfg.test_tiers.unit || "tests/unit";
   const isEligibleTest = (f: string) => f.startsWith(apiDir + "/") || f.startsWith(uiDir + "/");
@@ -31,11 +31,9 @@ export function classifyFiles(
   const isUnit = (f: string) => f.startsWith(unitDir + "/");
   // Exclude known meta/config files from being classified as implementation srcPaths
   const isMetaOrConfig = (f: string) => {
-    const base = f.split("/")[0]; // top-level segment
     if (f === "extraction.json" || f === "bun.lock" || f === ".gitignore") return true;
     if (f === "package.json" || f === "tsconfig.json") return true;
     if (f.endsWith(".md") && !f.startsWith("src/")) return true;
-    if (f === "CLAUDE.md") return true;
     // Only exclude root-level .json files outside src/
     if (!f.includes("/") && f.endsWith(".json")) return true;
     return false;

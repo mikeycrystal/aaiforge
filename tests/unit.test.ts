@@ -26,7 +26,9 @@ describe("parseBunTestOutput", () => {
 
   test("first occurrence wins on duplicate names", () => {
     const output = "(pass) dup [1ms]\n(fail) dup [2ms]";
-    expect(parseBunTestOutput(output)["dup"]).toBe("PASSED");
+    const result = parseBunTestOutput(output);
+    expect(result["dup"]).toBe("PASSED");
+    expect(Object.keys(result)).toHaveLength(1);
   });
 });
 
@@ -98,5 +100,45 @@ describe("classifyFiles", () => {
     ];
     const result = classifyFiles(files, cfg);
     expect(result.srcPaths).toEqual(["src/server.ts"]);
+  });
+});
+
+// -- regex sync between parsers.ts and grade.ts template --
+
+describe("parseBunTestOutput / grade.ts regex sync", () => {
+  // The regex in parsers.ts and the one emitted into grade.ts (via artifacts.ts) must agree.
+  // This test runs both on the same battery of inputs and asserts identical results.
+  // grade.ts uses: /^\((pass|fail)\)\s+(.+?)(?:\s+\[[\d.]+\s*m?s\])?$/gm  (same pattern)
+
+  const gradeRegex = /^\((pass|fail)\)\s+(.+?)(?:\s+\[[\d.]+\s*m?s\])?$/gm;
+
+  function parseWithGradeRegex(output: string): Record<string, "PASSED" | "FAILED"> {
+    const r: Record<string, "PASSED" | "FAILED"> = {};
+    for (const m of output.matchAll(gradeRegex)) {
+      const name = m[2].trim();
+      if (!(name in r)) r[name] = m[1] === "pass" ? "PASSED" : "FAILED";
+    }
+    return r;
+  }
+
+  const cases = [
+    "(pass) health returns ok [1.2ms]",
+    "(fail) echo fails [0.5ms]",
+    "(pass) another test [3ms]",
+    "(pass) test with special chars: {ok:true} [10ms]",
+    "(fail) multi word test name [200ms]",
+    "(pass) no-timing-bracket",
+    "not a test line",
+    "(pass) edge [1ms]\n(fail) edge [2ms]",
+    "",
+    "(pass) unicode test éèê [5ms]",
+  ];
+
+  test("both regexes produce identical results for a battery of inputs", () => {
+    for (const input of cases) {
+      const fromParser = parseBunTestOutput(input);
+      const fromGrade = parseWithGradeRegex(input);
+      expect(fromParser).toEqual(fromGrade);
+    }
   });
 });

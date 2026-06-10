@@ -1,5 +1,9 @@
 export interface Server { baseUrl: string; stop: () => void; }
 
+// Max retry attempts for server startup and health check.
+// 80 iterations * 100ms sleep = 8 seconds max wait.
+const MAX_RETRIES = 80;
+
 export async function startServer(): Promise<Server> {
   const proc = Bun.spawn(["bun", "src/server.ts"], {
     env: { ...process.env, PORT: "0" },
@@ -13,7 +17,7 @@ export async function startServer(): Promise<Server> {
   let buf = "";
   let port: number | undefined;
 
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < MAX_RETRIES; i++) {
     const { value, done } = await reader.read();
     if (done) break;
     buf += decoder.decode(value, { stream: true });
@@ -36,7 +40,7 @@ export async function startServer(): Promise<Server> {
   const baseUrl = `http://127.0.0.1:${port}`;
 
   // Wait for health endpoint to be ready
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < MAX_RETRIES; i++) {
     try {
       const r = await fetch(baseUrl + "/api/health");
       if (r.ok) return { baseUrl, stop: () => proc.kill() };

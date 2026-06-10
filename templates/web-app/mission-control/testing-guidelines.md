@@ -1,5 +1,9 @@
 # Testing Guidelines
 
+> **Scope:** these guidelines apply to developing a product repo scaffolded by aaiforge.
+> They differ from the aaiforge tool's own testing-guidelines in tier names (API/UI vs
+> Integration) and anti-pattern numbering to match product-repo conventions.
+
 How we write tests in this app. Walk through the checklist before merging.
 
 ## Tiers

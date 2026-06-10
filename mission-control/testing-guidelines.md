@@ -1,5 +1,9 @@
 # Testing Guidelines
 
+> **Scope:** these guidelines apply to developing the aaiforge tool itself (the CLI, extractor,
+> and their tests). For testing guidelines in scaffolded product repos, see the template's
+> `mission-control/testing-guidelines.md`.
+
 How we write tests in aaiforge. Walk through the checklist before merging.
 
 ## Tiers

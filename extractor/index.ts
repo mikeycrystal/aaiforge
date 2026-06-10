@@ -17,7 +17,63 @@ export type { ExtractionManifest, ExtractResult } from "./types.ts";
 // -- helpers --
 
 function git(repo: string, ...args: string[]): string {
+  // 64 MB maxBuffer: git diff/show output can be large for repos with binary assets.
   return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+}
+
+// -- worktree test runner --
+
+/** Checkout the base commit in a worktree, inject new tests, run bun test, return parsed results. */
+function runTestsInWorktree(
+  repo: string, base: string, outDir: string,
+  testPatch: string, apiDir: string
+): Record<string, "PASSED" | "FAILED"> {
+  const wt = join(outDir, "_wt");
+  rmSync(wt, { recursive: true, force: true });
+  git(repo, "worktree", "add", "--detach", "-f", wt, base);
+
+  try {
+    if (testPatch.trim()) execFileSync("git", ["-C", wt, "apply", "-"], { input: testPatch });
+    if (existsSync(join(repo, "node_modules"))) cpSync(join(repo, "node_modules"), join(wt, "node_modules"), { recursive: true });
+    let tap = "";
+    try {
+      // 64 MB maxBuffer: test output can be large with verbose reporters.
+      tap = execFileSync("bun", ["test", apiDir], { cwd: wt, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    } catch (e: unknown) {
+      if (e instanceof Error && "stdout" in e && "stderr" in e) {
+        const ce = e as Error & { stdout: string; stderr: string };
+        tap = (ce.stdout || "") + (ce.stderr || "");
+      }
+    }
+    return parseBunTestOutput(tap);
+  } finally {
+    git(repo, "worktree", "remove", "--force", wt);
+  }
+}
+
+// -- UI results derivation --
+
+/** Derive UI browser test pass/fail lists from the diff (chromium can't run locally). */
+function deriveUiResults(
+  repo: string, commit: string, base: string, uiDir: string,
+  changedTests: Array<{ st: string; path: string }>
+): { ui_f2p: string[]; ui_p2p: string[] } {
+  const uiBrowserFiles = changedTests.filter(x => x.path.startsWith(uiDir + "/") && x.path.endsWith(".browser.test.ts"));
+  const ui_f2p = uiBrowserFiles.filter(x => x.st === "A")
+    .flatMap(x => parseTestNames(git(repo, "show", `${commit}:${x.path}`)));
+
+  let headUiBrowser: string[] = [];
+  try {
+    const lsOutput = git(repo, "ls-tree", "--name-only", `${base}:${uiDir}`);
+    headUiBrowser = lsOutput.trim().split("\n").filter(f => f.endsWith(".browser.test.ts"));
+  } catch {
+    // No UI dir at base commit -- no existing browser tests
+  }
+  const ui_p2p = headUiBrowser.flatMap(f => {
+    try { return parseTestNames(git(repo, "show", `${base}:${uiDir}/${f}`)); } catch { return []; }
+  });
+
+  return { ui_f2p, ui_p2p };
 }
 
 // -- main extract --
@@ -39,54 +95,20 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   const goldPatch = srcPaths.length ? diff(...srcPaths) : "";
   const testPatch = diff(apiDir, uiDir);
 
-  // -- red->green: run bun test at base (with new tests injected) --
+  // red->green: run bun test at base (with new tests injected)
   mkdirSync(outDir, { recursive: true });
-  const wt = join(outDir, "_wt");
-  rmSync(wt, { recursive: true, force: true });
-  git(repo, "worktree", "add", "--detach", "-f", wt, base);
-
-  let apiResults: Record<string, "PASSED" | "FAILED"> = {};
-  try {
-    if (testPatch.trim()) execFileSync("git", ["-C", wt, "apply", "-"], { input: testPatch });
-    if (existsSync(join(repo, "node_modules"))) cpSync(join(repo, "node_modules"), join(wt, "node_modules"), { recursive: true });
-    let tap = "";
-    try { tap = execFileSync("bun", ["test", apiDir], { cwd: wt, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }); }
-    catch (e: unknown) {
-      if (e instanceof Error && "stdout" in e && "stderr" in e) {
-        const ce = e as Error & { stdout: string; stderr: string };
-        tap = (ce.stdout || "") + (ce.stderr || "");
-      }
-    }
-    apiResults = parseBunTestOutput(tap);
-  } finally {
-    git(repo, "worktree", "remove", "--force", wt);
-  }
+  const apiResults = runTestsInWorktree(repo, base, outDir, testPatch, apiDir);
 
   const api_f2p = Object.entries(apiResults).filter(([, s]) => s === "FAILED").map(([n]) => n);
   const api_p2p = Object.entries(apiResults).filter(([, s]) => s === "PASSED").map(([n]) => n);
 
   // UI tier: derive from the diff (chromium can't run locally)
-  // Use safe git invocation to list browser test files
-  const uiBrowserFiles = changedTests.filter(x => x.path.startsWith(uiDir + "/") && x.path.endsWith(".browser.test.ts"));
-  const ui_f2p = uiBrowserFiles.filter(x => x.st === "A")
-    .flatMap(x => parseTestNames(git(repo, "show", `${commit}:${x.path}`)));
-
-  let headUiBrowser: string[] = [];
-  try {
-    const lsOutput = git(repo, "ls-tree", "--name-only", `${base}:${uiDir}`);
-    headUiBrowser = lsOutput.trim().split("\n").filter(f => f.endsWith(".browser.test.ts"));
-  } catch {
-    // No UI dir at base commit -- no existing browser tests
-  }
-  const ui_p2p = headUiBrowser.flatMap(f => {
-    try { return parseTestNames(git(repo, "show", `${base}:${uiDir}/${f}`)); } catch { return []; }
-  });
+  const { ui_f2p, ui_p2p } = deriveUiResults(repo, commit, base, uiDir, changedTests);
 
   const FAIL_TO_PASS = [...api_f2p, ...ui_f2p];
   const PASS_TO_PASS = [...api_p2p, ...ui_p2p];
 
-  // -- emit task artifacts --
-  // emitArtifacts creates the output directory structure (environment/, tests/, solution/)
+  // emit task artifacts
   emitArtifacts({
     outDir,
     repo: { repoName, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },

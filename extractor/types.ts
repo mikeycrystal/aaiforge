@@ -1,6 +1,7 @@
 // Shared types for the aaiforge extractor and CLI.
 
-/** The shape of extraction.json — the manifest that configures a product repo for task extraction. */
+/** The shape of extraction.json — the manifest that configures a product repo for task extraction.
+ *  Field names use snake_case to match the JSON file on disk. */
 export interface ExtractionManifest {
   runtime: string;
   boot_cmd: string;
@@ -8,7 +9,6 @@ export interface ExtractionManifest {
   spec_file: string;
   test_tiers: {
     api?: string;
-    contract?: string;
     ui?: string;
     unit?: string;
   };

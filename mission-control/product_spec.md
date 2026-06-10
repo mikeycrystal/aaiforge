@@ -59,3 +59,7 @@ The user runs `aaiforge verify <repo>`.
 - Checks that feature/fix commits include a corresponding test change.
 - Exits 0 on pass, 1 on failure with diagnostic output listing each violation.
 - Intended for the product repo's own pre-commit hooks and CI.
+
+**Note:** `verify:repo` (the npm script in scaffolded repos) runs `bun test` -- it verifies that
+tests pass. `aaiforge verify` is a separate structural check that validates extraction conventions
+(manifest, black-box tests, determinism, commit shape). Both should be green before extracting.
