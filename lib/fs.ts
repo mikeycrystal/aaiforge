@@ -3,13 +3,15 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-/** Recursively walk a directory, yielding absolute paths of all files. */
-export function walkDir(dir: string): string[] {
+/** Recursively walk a directory, yielding absolute paths of all files.
+ *  Directories whose name is in `skip` are not entered. */
+export function walkDir(dir: string, skip: Set<string> = new Set(["node_modules", ".git", "dist"])): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir)) {
     const p = join(dir, entry);
     if (statSync(p).isDirectory()) {
-      results.push(...walkDir(p));
+      if (skip.has(entry)) continue;
+      results.push(...walkDir(p, skip));
     } else {
       results.push(p);
     }

@@ -10,6 +10,7 @@ import { extract } from "../extractor/index.ts";
 import { walkDir } from "../lib/fs.ts";
 import type { ExtractionManifest } from "../extractor/types.ts";
 
+// Bun extension: directory of the current file
 const ROOT = resolve(import.meta.dir, "..");
 const [cmd, ...rest] = process.argv.slice(2);
 
@@ -31,10 +32,11 @@ Exit codes: 0=success, 1=runtime error, 2=usage error.
 function doCreate() {
   const [kind, name, dest] = rest;
   if (kind !== "web-app" || !name) { console.error("usage: aaiforge create web-app <name> [dest]"); process.exit(2); }
+  if (!/^[a-zA-Z0-9_-]+$/.test(name)) { console.error(`invalid name: "${name}" (must match /^[a-zA-Z0-9_-]+$/)`); process.exit(2); }
   const tpl = join(ROOT, "templates", kind);
   const target = resolve(dest || process.cwd(), name);
   if (existsSync(target)) { console.error(`target exists: ${target}`); process.exit(1); }
-  // Filter using path-segment matching (split on "/" and check segments) instead of substring includes.
+  // Exclude node_modules and .git from the copy by checking path segments.
   cpSync(tpl, target, { recursive: true, filter: (src) => {
     const segments = src.split("/");
     return !segments.includes("node_modules") && !segments.includes(".git");
@@ -57,6 +59,8 @@ function doExtract() {
   const resolvedRepo = resolve(repo);
   // Validate repo path exists before calling extract()
   if (!existsSync(resolvedRepo)) { console.error(`repo path does not exist: ${resolvedRepo}`); process.exit(1); }
+  // Limitation: outDir uses basename(repo), so two repos with the same directory name and same
+  // commit prefix would collide. Acceptable for now since extract is typically run on one repo at a time.
   const out = join(ROOT, "out", `${basename(resolvedRepo)}-${commit.slice(0, 7)}`);
   try {
     const result = extract(resolvedRepo, commit, out);
@@ -93,6 +97,13 @@ function doVerify() {
     process.exit(1);
   }
 
+  // Early check: test_tiers must be a present object before we inspect its fields.
+  if (!cfg.test_tiers || typeof cfg.test_tiers !== "object") {
+    errs.push("manifest: test_tiers is missing or not an object");
+    console.error("verify FAILED:\n - " + errs.join("\n - "));
+    process.exit(1);
+  }
+
   const apiDir = cfg.test_tiers?.api;
   const uiDir = cfg.test_tiers?.ui;
   const unitDir = cfg.test_tiers?.unit;
@@ -122,7 +133,8 @@ function doVerify() {
   }
 
   // (3) determinism in src/
-  // Best-effort: catches common nondeterministic calls but is not exhaustive.
+  // Best-effort: catches common nondeterministic calls (Date.now, Math.random, crypto, performance.now)
+  // but does not cover all nondeterministic APIs (e.g. fs.stat mtime, process.hrtime, os.uptime).
   const srcDir = join(repo, "src");
   const banned = [
     /\bDate\.now\s*\(/,
@@ -162,6 +174,9 @@ function doVerify() {
     }
   }
 
+  // Limitation: verify exits 1 for both precondition failures (missing extraction.json, invalid JSON)
+  // and convention violations. A separate exit code (e.g. 3) for violations could distinguish the two,
+  // but isn't worth the churn right now.
   if (errs.length) {
     console.error("verify FAILED:\n - " + errs.join("\n - "));
     process.exit(1);

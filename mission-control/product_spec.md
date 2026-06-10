@@ -57,6 +57,7 @@ The user runs `aaiforge verify <repo>`.
 - Checks that extraction-eligible tests do not import implementation internals.
 - Checks that implementation code has no nondeterministic calls.
 - Checks that feature/fix commits include a corresponding test change.
+  (Note: only the latest commit (`HEAD`) is checked for commit-shape; older commits are not audited.)
 - Exits 0 on pass, 1 on failure with diagnostic output listing each violation.
 - Intended for the product repo's own pre-commit hooks and CI.
 

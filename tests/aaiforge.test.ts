@@ -29,7 +29,12 @@ function expectExitCode(args: string[], code: number, opts?: { cwd?: string }) {
  *  The mock uses bare Bun.serve, not Elysia like the template. This divergence is intentional:
  *  the extractor is server-framework-agnostic — it only reads git diffs and runs tests, never
  *  parses the server. Using Elysia here would require installing elysia in the temp dir during
- *  tests, which is slow and fragile. */
+ *  tests, which is slow and fragile.
+ *
+ *  The mock boot.ts is a simplified version of the template's boot.ts: it shares the same protocol
+ *  (stdout JSON with `port`, then health-check polling) but omits ECONNREFUSED-specific retry
+ *  filtering and uses a shorter error message. This is fine because integration tests only exercise
+ *  the extractor's git/diff/test-runner pipeline, not the boot code's error handling. */
 function createMockRepo(dir: string): void {
   mkdirSync(join(dir, "mission-control"), { recursive: true });
   mkdirSync(join(dir, "src"), { recursive: true });

@@ -3,7 +3,7 @@
 import type { ExtractionManifest } from "./types.ts";
 
 /** Parse bun test output for (pass)/(fail) lines -> {name: "PASSED"|"FAILED"} */
-// KEEP IN SYNC: the regex below is duplicated in the generated grade.ts template (artifacts.ts).
+// KEEP IN SYNC: the regex below is duplicated in grade-template.ts (the emitted grading script).
 export function parseBunTestOutput(output: string): Record<string, "PASSED" | "FAILED"> {
   const r: Record<string, "PASSED" | "FAILED"> = {};
   for (const m of output.matchAll(/^\((pass|fail)\)\s+(.+?)(?:\s+\[[\d.]+\s*m?s\])?$/gm)) {
@@ -25,9 +25,9 @@ export function classifyFiles(
   nameStatus: Array<{ st: string; path: string }>,
   cfg: Pick<ExtractionManifest, "spec_file" | "test_tiers">
 ) {
-  const apiDir = cfg.test_tiers.api || "tests/api";
-  const uiDir = cfg.test_tiers.ui || "tests/ui";
-  const unitDir = cfg.test_tiers.unit || "tests/unit";
+  const apiDir = cfg.test_tiers.api ?? "tests/api";
+  const uiDir = cfg.test_tiers.ui ?? "tests/ui";
+  const unitDir = cfg.test_tiers.unit ?? "tests/unit";
   const isEligibleTest = (f: string) => f.startsWith(apiDir + "/") || f.startsWith(uiDir + "/");
   const isSpec = (f: string) => f === cfg.spec_file;
   const isUnit = (f: string) => f.startsWith(unitDir + "/");

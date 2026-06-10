@@ -2,7 +2,7 @@
 // Exported as functions for direct import by the CLI (no subprocess indirection).
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, mkdirSync, cpSync, rmSync, existsSync, mkdtempSync } from "node:fs";
+import { mkdirSync, cpSync, rmSync, existsSync, mkdtempSync } from "node:fs";
 import { join, basename } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -64,7 +64,7 @@ function deriveUiResults(
 
   let headUiBrowser: string[] = [];
   try {
-    const lsOutput = git(repo, "ls-tree", "--name-only", `${base}:${uiDir}`);
+    const lsOutput = git(repo, "ls-tree", "-r", "--name-only", `${base}:${uiDir}`);
     headUiBrowser = lsOutput.trim().split("\n").filter(f => f.endsWith(".browser.test.ts"));
   } catch {
     // No UI dir at base commit -- no existing browser tests
@@ -79,7 +79,8 @@ function deriveUiResults(
 // -- main extract --
 
 export function extract(repo: string, commit: string, outDir: string): ExtractResult {
-  const cfg: ExtractionManifest = JSON.parse(readFileSync(join(repo, "extraction.json"), "utf8"));
+  // Read extraction.json from the commit being extracted (not from the working tree).
+  const cfg: ExtractionManifest = JSON.parse(git(repo, "show", `${commit}:extraction.json`));
   const repoName = basename(repo);
   const base = git(repo, "rev-parse", `${commit}^`).trim();
   const subject = git(repo, "log", "-1", "--format=%s", commit).trim();
@@ -105,6 +106,18 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   // UI tier: derive from the diff (chromium can't run locally)
   const { ui_f2p, ui_p2p } = deriveUiResults(repo, commit, base, uiDir, changedTests);
 
+  // Determine if browser tests exist: either changed tests include .browser.test.ts files,
+  // or the base commit's uiDir tree contains .browser.test.ts files.
+  const changedHasBrowser = changedTests.some(x => x.path.endsWith(".browser.test.ts"));
+  let baseHasBrowser = false;
+  try {
+    const lsOutput = git(repo, "ls-tree", "-r", "--name-only", `${base}:${uiDir}`);
+    baseHasBrowser = lsOutput.trim().split("\n").some(f => f.endsWith(".browser.test.ts"));
+  } catch {
+    // No UI dir at base commit
+  }
+  const hasBrowserTests = changedHasBrowser || baseHasBrowser;
+
   const FAIL_TO_PASS = [...api_f2p, ...ui_f2p];
   const PASS_TO_PASS = [...api_p2p, ...ui_p2p];
 
@@ -113,7 +126,7 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
     outDir,
     repo: { repoName, repoPath: repo, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },
     patches: { specPatch, goldPatch, testPatch },
-    tests: { apiDir, uiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
+    tests: { apiDir, uiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests, hasBrowserTests },
     config: { specFile, bootCmd: cfg.boot_cmd, installCmd: cfg.install_cmd },
   });
 
