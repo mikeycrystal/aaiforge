@@ -4,10 +4,17 @@
   "private": true,
   "type": "module",
   "description": "Scaffold convention-following product repos and harvest SWE-Bench tasks from their commits.",
+  "bin": {
+    "aaiforge": "cli/aaiforge.ts"
+  },
   "scripts": {
     "create": "bun cli/aaiforge.ts create",
     "extract": "bun cli/aaiforge.ts extract",
     "verify": "bun cli/aaiforge.ts verify",
     "test": "bun test ./tests/unit.test.ts ./tests/aaiforge.test.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.6.0"
   }
 }

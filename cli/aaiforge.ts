@@ -2,52 +2,55 @@
 // aaiforge CLI -- three modes: create, extract, verify.
 // All logic is TypeScript, imported directly (no subprocess indirection).
 
-import { cpSync, existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
-import { join, basename, dirname, resolve } from "node:path";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, basename, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { extract } from "../extractor/index.ts";
+import { walkDir } from "../lib/fs.ts";
 import type { ExtractionManifest } from "../extractor/types.ts";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = resolve(import.meta.dir, "..");
 const [cmd, ...rest] = process.argv.slice(2);
 
-// -- helpers --
+// -- help --
 
-/** Recursively walk a directory, yielding absolute paths of all files. */
-function walkDir(dir: string): string[] {
-  const results: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const p = join(dir, entry);
-    if (statSync(p).isDirectory()) {
-      results.push(...walkDir(p));
-    } else {
-      results.push(p);
-    }
-  }
-  return results;
-}
+const USAGE = `aaiforge — scaffold product repos and extract SWE-Bench tasks from commits.
+
+Usage:
+  aaiforge create web-app <name> [dest]   Scaffold a new product repo.
+  aaiforge extract <repo> <commit>        Extract a SWE-Bench task from a commit.
+  aaiforge verify [repo]                  Verify a repo follows extraction conventions.
+
+Exit codes: 0=success, 1=runtime error, 2=usage error.
+`;
 
 // -- create --
 
+/** Scaffold a new product repo from the web-app template. */
 function doCreate() {
   const [kind, name, dest] = rest;
   if (kind !== "web-app" || !name) { console.error("usage: aaiforge create web-app <name> [dest]"); process.exit(2); }
   const tpl = join(ROOT, "templates", kind);
   const target = resolve(dest || process.cwd(), name);
   if (existsSync(target)) { console.error(`target exists: ${target}`); process.exit(1); }
-  cpSync(tpl, target, { recursive: true, filter: (src) => !src.includes("node_modules") && !src.includes(".git") });
+  // Filter using path-segment matching (split on "/" and check segments) instead of substring includes.
+  cpSync(tpl, target, { recursive: true, filter: (src) => {
+    const segments = src.split("/");
+    return !segments.includes("node_modules") && !segments.includes(".git");
+  }});
   const pkgPath = join(target, "package.json");
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
   pkg.name = name;
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
   execFileSync("git", ["init", "-q"], { cwd: target });
   console.log(`scaffolded ${kind} -> ${target}`);
-  console.log(`next: cd ${target} && bun install && bun run verify:repo`);
+  console.log(`next: cd ${target} && bun install && bun run verify:repo (runs all tests)`);
 }
 
 // -- extract --
 
+/** Extract a SWE-Bench task from a commit in a product repo. */
 function doExtract() {
   const [repo, commit] = rest;
   if (!repo || !commit) { console.error("usage: aaiforge extract <repo> <commit>"); process.exit(2); }
@@ -55,25 +58,41 @@ function doExtract() {
   // Validate repo path exists before calling extract()
   if (!existsSync(resolvedRepo)) { console.error(`repo path does not exist: ${resolvedRepo}`); process.exit(1); }
   const out = join(ROOT, "out", `${basename(resolvedRepo)}-${commit.slice(0, 7)}`);
-  const result = extract(resolvedRepo, commit, out);
-  console.log(`task -> ${out}`);
-  console.log(`FAIL_TO_PASS: ${result.FAIL_TO_PASS.length}  PASS_TO_PASS: ${result.PASS_TO_PASS.length}`);
-  // Exit non-zero if no tests go red->green
-  if (result.FAIL_TO_PASS.length === 0) {
-    console.error("extraction failed: no tests go red->green (FAIL_TO_PASS is empty)");
+  try {
+    const result = extract(resolvedRepo, commit, out);
+    console.log(`task -> ${out}`);
+    console.log(`FAIL_TO_PASS: ${result.FAIL_TO_PASS.length}  PASS_TO_PASS: ${result.PASS_TO_PASS.length}`);
+    // Exit non-zero if no tests go red->green
+    if (result.FAIL_TO_PASS.length === 0) {
+      console.error("extraction failed: no tests go red->green (FAIL_TO_PASS is empty)");
+      process.exit(1);
+    }
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`extract failed: ${msg}`);
     process.exit(1);
   }
 }
 
 // -- verify --
 
+/** Verify that a product repo follows extraction conventions. */
 function doVerify() {
   const repoArg = rest[0] || ".";
   const repo = resolve(repoArg);
   const errs: string[] = [];
   const manifestPath = join(repo, "extraction.json");
   if (!existsSync(manifestPath)) { console.error(`no extraction.json in ${repo}`); process.exit(1); }
-  const cfg: ExtractionManifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+
+  let cfg: ExtractionManifest;
+  try {
+    cfg = JSON.parse(readFileSync(manifestPath, "utf8"));
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error(`invalid extraction.json: ${msg}`);
+    process.exit(1);
+  }
+
   const apiDir = cfg.test_tiers?.api;
   const uiDir = cfg.test_tiers?.ui;
   const unitDir = cfg.test_tiers?.unit;
@@ -82,10 +101,11 @@ function doVerify() {
   // (1) manifest validity
   for (const [k, p] of [["spec_file", specFile], ["test_tiers.api", apiDir],
     ["test_tiers.ui", uiDir], ["test_tiers.unit", unitDir]] as const) {
-    if (!p || !existsSync(join(repo, p))) errs.push(`manifest: ${k} -> "${p}" missing`);
+    if (p === undefined || p === "" || !existsSync(join(repo, p))) errs.push(`manifest: ${k} -> "${p}" missing`);
   }
   for (const k of ["boot_cmd", "health_path", "install_cmd"]) {
-    if (!cfg[k as keyof ExtractionManifest]) errs.push(`manifest: missing ${k}`);
+    const v = cfg[k as keyof ExtractionManifest];
+    if (v === undefined || v === "") errs.push(`manifest: missing ${k}`);
   }
 
   // (2) no src/ imports in extraction-eligible tests (recurse into subdirs)
@@ -151,7 +171,8 @@ function doVerify() {
 
 // -- dispatch --
 
-if (cmd === "create") doCreate();
+if (cmd === "--help" || cmd === "-h") { console.log(USAGE); process.exit(0); }
+else if (cmd === "create") doCreate();
 else if (cmd === "extract") doExtract();
 else if (cmd === "verify") doVerify();
 else { console.error("usage: aaiforge <create|extract|verify> ..."); process.exit(2); }

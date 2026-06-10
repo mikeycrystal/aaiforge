@@ -13,3 +13,4 @@ A minimal web app (1 backend + 1 frontend). The starting point — add your own 
 ## 3. Backend
 
 - `GET /api/health` → `200 {ok: true}`.
+- The backend uses [Elysia](https://elysiajs.com/) as the HTTP framework, running on the Bun runtime.

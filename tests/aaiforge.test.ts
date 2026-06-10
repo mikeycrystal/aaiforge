@@ -25,7 +25,11 @@ function expectExitCode(args: string[], code: number, opts?: { cwd?: string }) {
   }
 }
 
-/** Create a minimal mock repo with extraction.json, spec, src, and test dirs. */
+/** Create a minimal mock repo with extraction.json, spec, src, and test dirs.
+ *  The mock uses bare Bun.serve, not Elysia like the template. This divergence is intentional:
+ *  the extractor is server-framework-agnostic — it only reads git diffs and runs tests, never
+ *  parses the server. Using Elysia here would require installing elysia in the temp dir during
+ *  tests, which is slow and fragile. */
 function createMockRepo(dir: string): void {
   mkdirSync(join(dir, "mission-control"), { recursive: true });
   mkdirSync(join(dir, "src"), { recursive: true });
@@ -53,10 +57,11 @@ function createMockRepo(dir: string): void {
   writeFileSync(join(dir, "src/server.ts"),
     `const srv = Bun.serve({\n  port: Number(process.env.PORT ?? 3000),\n  routes: {\n    "/api/health": () => Response.json({ ok: true }),\n  },\n});\nconsole.log(JSON.stringify({ msg: "listening", port: srv.port }));\n`);
 
-  // Simplified single-line boot.ts -- a minimal version of the template's boot.ts
-  // that is sufficient for the mock repo's test suite.
+  // Simplified boot.ts for the mock repo — uses a simplified version because the extractor is
+  // framework-agnostic (it only reads git diffs and runs tests, never parses server code).
+  // The template's boot.ts has more robust error handling (ECONNREFUSED-specific catch).
   writeFileSync(join(dir, "tests/api/boot.ts"),
-    `export interface Server { baseUrl: string; stop: () => void; }\n\nexport async function startServer(): Promise<Server> {\n  const p = Bun.spawn(["bun", "src/server.ts"], {\n    env: { ...process.env, PORT: "0" },\n    stdout: "pipe", stderr: "ignore",\n  });\n  const reader = p.stdout.getReader();\n  const decoder = new TextDecoder();\n  let buf = "";\n  let port: number | undefined;\n  for (let i = 0; i < 80; i++) {\n    const { value, done } = await reader.read();\n    if (done) break;\n    buf += decoder.decode(value, { stream: true });\n    const nlIdx = buf.indexOf("\\n");\n    if (nlIdx !== -1) {\n      try { port = JSON.parse(buf.slice(0, nlIdx)).port; break; } catch {}\n    }\n    await Bun.sleep(100);\n  }\n  reader.releaseLock();\n  if (!port) { p.kill(); throw new Error("server did not report its port"); }\n  const baseUrl = \`http://127.0.0.1:\${port}\`;\n  for (let i = 0; i < 80; i++) {\n    try { const r = await fetch(baseUrl + "/api/health"); if (r.ok) return { baseUrl, stop: () => p.kill() }; } catch { /* retry */ }\n    await Bun.sleep(100);\n  }\n  p.kill();\n  throw new Error("timeout");\n}\n`);
+    `export interface Server { baseUrl: string; stop: () => void; }\n\n// Max retry attempts for server startup and health check.\n// 80 iterations * 100ms sleep = 8 seconds max wait.\nconst MAX_RETRIES = 80;\n\nexport async function startServer(): Promise<Server> {\n  const p = Bun.spawn(["bun", "src/server.ts"], {\n    env: { ...process.env, PORT: "0" },\n    stdout: "pipe", stderr: "ignore",\n  });\n  const reader = p.stdout.getReader();\n  const decoder = new TextDecoder();\n  let buf = "";\n  let port: number | undefined;\n  for (let i = 0; i < MAX_RETRIES; i++) {\n    const { value, done } = await reader.read();\n    if (done) break;\n    buf += decoder.decode(value, { stream: true });\n    const nlIdx = buf.indexOf("\\n");\n    if (nlIdx !== -1) {\n      try { port = JSON.parse(buf.slice(0, nlIdx)).port; break; } catch {}\n    }\n    await Bun.sleep(100);\n  }\n  reader.releaseLock();\n  if (!port) { p.kill(); throw new Error("server did not report its port"); }\n  const baseUrl = \`http://127.0.0.1:\${port}\`;\n  for (let i = 0; i < MAX_RETRIES; i++) {\n    try {\n      const r = await fetch(baseUrl + "/api/health");\n      if (r.ok) return { baseUrl, stop: () => p.kill() };\n    } catch (e: unknown) {\n      if (e instanceof TypeError && (e.message.includes("ECONNREFUSED") || e.message.includes("ConnectionRefused") || e.message.includes("Unable to connect"))) {\n        await Bun.sleep(100);\n        continue;\n      }\n      throw e;\n    }\n    await Bun.sleep(100);\n  }\n  p.kill();\n  throw new Error("timeout");\n}\n`);
 
   writeFileSync(join(dir, "tests/api/health.api.test.ts"),
     `import { test, expect, beforeAll, afterAll } from "bun:test";\nimport { startServer, type Server } from "./boot.ts";\n\nlet srv: Server;\nbeforeAll(async () => { srv = await startServer(); });\nafterAll(() => srv?.stop());\n\ntest("health", async () => {\n  const r = await fetch(srv.baseUrl + "/api/health");\n  expect(r.status).toBe(200);\n});\n`);

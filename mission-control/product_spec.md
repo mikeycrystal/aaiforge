@@ -63,3 +63,9 @@ The user runs `aaiforge verify <repo>`.
 **Note:** `verify:repo` (the npm script in scaffolded repos) runs `bun test` -- it verifies that
 tests pass. `aaiforge verify` is a separate structural check that validates extraction conventions
 (manifest, black-box tests, determinism, commit shape). Both should be green before extracting.
+
+## 6. Exit codes
+
+- `0` — success.
+- `1` — runtime error (e.g. extraction failed, verify found violations, target already exists).
+- `2` — usage error (bad/missing arguments).

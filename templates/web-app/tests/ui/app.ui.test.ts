@@ -2,6 +2,8 @@ import { test, expect, beforeAll, afterAll } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { startServer, type Server } from "../api/boot.ts";
 
+// UI-local test (*.ui.test.ts) — MAY import src/. Only *.browser.test.ts is extraction-eligible.
+
 // happy-dom must register globals BEFORE React is imported (React reads `window` at load time).
 let srv: Server;
 beforeAll(async () => {

@@ -13,12 +13,14 @@ export function parseBunTestOutput(output: string): Record<string, "PASSED" | "F
   return r;
 }
 
-/** Parse test names from source (for UI browser tests where we can't run chromium locally) */
+/** Parse test names from source (for UI browser tests where we can't run chromium locally).
+ *  Does not combine describe block names. Browser test files should use flat test() calls. */
 export function parseTestNames(src: string): string[] {
   return [...src.matchAll(/test(?:\.skipIf\([^)]*\))?\(\s*["'`](.+?)["'`]/g)].map(m => m[1]);
 }
 
-/** Classify changed files by role using extraction.json config */
+/** Classify changed files by role using extraction.json config.
+ *  Returns apiDir, uiDir, srcPaths, and changedTests. */
 export function classifyFiles(
   nameStatus: Array<{ st: string; path: string }>,
   cfg: Pick<ExtractionManifest, "spec_file" | "test_tiers">
@@ -40,7 +42,7 @@ export function classifyFiles(
   };
 
   return {
-    apiDir, uiDir, unitDir,
+    apiDir, uiDir,
     srcPaths: nameStatus.map(x => x.path).filter(f =>
       !isEligibleTest(f) && !isSpec(f) && !isUnit(f) && !isMetaOrConfig(f)),
     changedTests: nameStatus.filter(x => isEligibleTest(x.path) && x.st !== "D"),

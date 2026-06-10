@@ -111,7 +111,7 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   // emit task artifacts
   emitArtifacts({
     outDir,
-    repo: { repoName, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },
+    repo: { repoName, repoPath: repo, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },
     patches: { specPatch, goldPatch, testPatch },
     tests: { apiDir, uiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
     config: { specFile, bootCmd: cfg.boot_cmd, installCmd: cfg.install_cmd },
