@@ -1,0 +1,47 @@
+{
+    "id": "85935628-41ca-4a25-856f-c43639ce12d9",
+    "started_at": "2026-06-10T21:56:31.628438",
+    "updated_at": "2026-06-10T22:24:36.560147",
+    "finished_at": "2026-06-10T22:24:36.560147",
+    "n_total_trials": 5,
+    "stats": {
+        "n_completed_trials": 5,
+        "n_errored_trials": 0,
+        "n_running_trials": 0,
+        "n_pending_trials": 0,
+        "n_cancelled_trials": 0,
+        "n_retries": 0,
+        "evals": {
+            "metacode__avocado_dvsc_tester__adhoc": {
+                "n_trials": 5,
+                "n_errors": 0,
+                "metrics": [
+                    {
+                        "mean": 1.0
+                    }
+                ],
+                "pass_at_k": {
+                    "2": 1.0,
+                    "4": 1.0,
+                    "5": 1.0
+                },
+                "reward_stats": {
+                    "reward": {
+                        "1.0": [
+                            "ai-provenance-v2-2032771__XgXXrz6",
+                            "ai-provenance-v2-2032771__Hg2sC2f",
+                            "ai-provenance-v2-2032771__ULU6BBJ",
+                            "ai-provenance-v2-2032771__w4PZcDE",
+                            "ai-provenance-v2-2032771__2tvGRhM"
+                        ]
+                    }
+                },
+                "exception_stats": {}
+            }
+        },
+        "n_input_tokens": 3848962,
+        "n_cache_tokens": 3811888,
+        "n_output_tokens": 16410,
+        "cost_usd": null
+    }
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "file": "src/analyze.ts",
+    "before": "import { repetition } from \"./signals/repetition.ts\";\nimport { cliche } from \"./signals/cliche.ts\";\nimport { round4 } from \"./text.ts\";\n\nexport interface SignalResult { name: string; value: number; weight: number; }\nexport interface AnalyzeResult { score: number; verdict: \"human\" | \"mixed\" | \"ai\"; signals: SignalResult[]; }\n\nconst SIGNALS: Array<{ name: string; fn: (t: string) => number }> = [\n  { name: \"repetition\", fn: repetition },\n  { name: \"cliche\", fn: cliche },\n];\n\nexport function analyze(text: string): AnalyzeResult {\n  const weight = SIGNALS.length ? 1 / SIGNALS.length : 0;\n  const signals = SIGNALS.map((s) => ({ name: s.name, value: s.fn(text), weight: round4(weight) }));\n  const score = Math.round(100 * signals.reduce((a, s) => a + s.value * weight, 0));\n  const verdict = score < 40 ? \"human\" : score > 70 ? \"ai\" : \"mixed\";\n  return { score, verdict, signals };\n}\n",
+    "after": "import { repetition } from \"./signals/repetition.ts\";\nimport { cliche } from \"./signals/cliche.ts\";\nimport { burstiness } from \"./signals/burstiness.ts\";\nimport { round4 } from \"./text.ts\";\n\nexport interface SignalResult { name: string; value: number; weight: number; }\nexport interface AnalyzeResult { score: number; verdict: \"human\" | \"mixed\" | \"ai\"; signals: SignalResult[]; }\n\nconst SIGNALS: Array<{ name: string; fn: (t: string) => number }> = [\n  { name: \"repetition\", fn: repetition },\n  { name: \"cliche\", fn: cliche },\n  { name: \"burstiness\", fn: burstiness },\n];\n\nexport function analyze(text: string): AnalyzeResult {\n  const weight = SIGNALS.length ? 1 / SIGNALS.length : 0;\n  const signals = SIGNALS.map((s) => ({ name: s.name, value: s.fn(text), weight: round4(weight) }));\n  const score = Math.round(100 * signals.reduce((a, s) => a + s.value * weight, 0));\n  const verdict = score < 40 ? \"human\" : score > 70 ? \"ai\" : \"mixed\";\n  return { score, verdict, signals };\n}\n",
+    "additions": 2,
+    "deletions": 0,
+    "status": "modified"
+  },
+  {
+    "file": "src/signals/burstiness.ts",
+    "before": "",
+    "after": "import { words, sentences, round4 } from \"../text.ts\";\nexport function burstiness(text: string): number {\n  const L = sentences(text).map((s) => words(s).length);\n  if (L.length < 2) return 0;\n  const mean = L.reduce((a, b) => a + b, 0) / L.length;\n  if (mean === 0) return 0;\n  const variance = L.reduce((a, b) => a + (b - mean) ** 2, 0) / L.length;\n  const stddev = Math.sqrt(variance);\n  const cv = stddev / mean;\n  return round4(Math.max(0, Math.min(1, 1 - cv)));\n}\n",
+    "additions": 11,
+    "deletions": 0,
+    "status": "added"
+  }
+]

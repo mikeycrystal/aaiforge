@@ -1,0 +1,110 @@
+{
+    "id": "4c2d06da-2f34-45d5-8525-18d7bf7a72dc",
+    "task_name": "codimango/ai-provenance-app-24c4dd6",
+    "trial_name": "ai-provenance-app-24c4dd6__q5bGzDF",
+    "trial_uri": "file:///Users/xiaomengz/Projects/aaiforge/jobs/2026-06-10__18-34-17__e56794/ai-provenance-app-24c4dd6__q5bGzDF",
+    "task_id": {
+        "path": "out/ai-provenance-app-24c4dd6"
+    },
+    "source": null,
+    "task_checksum": "5eb579f4744f9d9dc3f1f2b2c25eff9968a85b4cffd4eab57b08906b57776981",
+    "config": {
+        "task": {
+            "path": "out/ai-provenance-app-24c4dd6",
+            "git_url": null,
+            "git_commit_id": null,
+            "name": null,
+            "ref": null,
+            "overwrite": false,
+            "download_dir": null,
+            "source": null
+        },
+        "trial_name": "ai-provenance-app-24c4dd6__q5bGzDF",
+        "trials_dir": "/Users/xiaomengz/Projects/aaiforge/jobs/2026-06-10__18-34-17__e56794",
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": "oracle",
+            "import_path": null,
+            "model_name": "oracle",
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "kwargs": {},
+            "env": {},
+            "mcp_servers": []
+        },
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": null,
+            "override_gpus": null,
+            "suppress_override_warnings": false,
+            "mounts": null,
+            "extra_docker_compose": [
+                "/Users/xiaomengz/Projects/aaiforge/jobs/2026-06-10__18-34-17__e56794/docker-compose-host-network.yaml"
+            ],
+            "env": {},
+            "kwargs": {}
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "env": {},
+            "disable": false
+        },
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "job_id": "fe4beb80-655c-494c-82dd-c6b1085d9ab3"
+    },
+    "agent_info": {
+        "name": "oracle",
+        "version": "1.0.0",
+        "model_info": {
+            "name": "oracle",
+            "provider": null
+        }
+    },
+    "agent_result": {
+        "n_input_tokens": null,
+        "n_cache_tokens": null,
+        "n_output_tokens": null,
+        "cost_usd": null,
+        "rollout_details": null,
+        "metadata": null
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 0.0
+        }
+    },
+    "baseline_result": null,
+    "exception_info": null,
+    "started_at": "2026-06-10T23:34:19.861770Z",
+    "finished_at": "2026-06-10T23:35:27.795338Z",
+    "environment_setup": {
+        "started_at": "2026-06-10T23:34:19.916694Z",
+        "finished_at": "2026-06-10T23:35:24.288810Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-06-10T23:35:24.288993Z",
+        "finished_at": "2026-06-10T23:35:24.289495Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-06-10T23:35:24.290330Z",
+        "finished_at": "2026-06-10T23:35:24.485853Z"
+    },
+    "verifier": {
+        "started_at": "2026-06-10T23:35:24.715860Z",
+        "finished_at": "2026-06-10T23:35:26.086522Z"
+    },
+    "step_results": null
+}

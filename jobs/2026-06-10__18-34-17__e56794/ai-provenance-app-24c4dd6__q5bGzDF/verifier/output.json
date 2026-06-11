@@ -1,0 +1,28 @@
+{
+  "tests": [
+    {
+      "name": "real-browser flow: Analyze shows results (robust)",
+      "status": "PASSED"
+    },
+    {
+      "name": "user flow renders per-signal results (robust)",
+      "status": "PASSED"
+    },
+    {
+      "name": "empty text -> 0 / human",
+      "status": "PASSED"
+    },
+    {
+      "name": "burstiness signal row renders",
+      "status": "PASSED"
+    },
+    {
+      "name": "contract handles exist by role/name",
+      "status": "PASSED"
+    },
+    {
+      "name": "real-browser: burstiness row renders",
+      "status": "PASSED"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "tests": [
+    {
+      "name": "health returns {ok:true}",
+      "status": "PASSED"
+    },
+    {
+      "name": "root serves the UI shell",
+      "status": "PASSED"
+    },
+    {
+      "name": "422 when text missing",
+      "status": "PASSED"
+    },
+    {
+      "name": "repetition 'the cat the cat the cat' -> 0.6667",
+      "status": "PASSED"
+    },
+    {
+      "name": "cliche frozen phrases -> 0.6",
+      "status": "PASSED"
+    },
+    {
+      "name": "empty -> score 0 / human",
+      "status": "PASSED"
+    },
+    {
+      "name": "signals carry weights summing to 1",
+      "status": "PASSED"
+    },
+    {
+      "name": "uniform sentence lengths -> 1",
+      "status": "PASSED"
+    },
+    {
+      "name": "varied sentence lengths -> 0.1538",
+      "status": "PASSED"
+    },
+    {
+      "name": "fewer than two sentences -> 0",
+      "status": "PASSED"
+    },
+    {
+      "name": "burstiness participates in the signal set",
+      "status": "PASSED"
+    },
+    {
+      "name": "renders 'AI Provenance' title",
+      "status": "PASSED"
+    },
+    {
+      "name": "has the Analyze button and text input",
+      "status": "PASSED"
+    },
+    {
+      "name": "real-browser: Analyze shows score + verdict",
+      "status": "PASSED"
+    },
+    {
+      "name": "real-browser: burstiness signal row renders",
+      "status": "PASSED"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+bun test v1.3.14 (0d9b296a)
+
+tests/api/health.api.test.ts:
+(pass) health returns {ok:true} [0.31ms]
+(pass) root serves the UI shell [25.12ms]
+
+tests/api/analyze.api.test.ts:
+(pass) 422 when text missing [5.33ms]
+(pass) repetition 'the cat the cat the cat' -> 0.6667 [0.57ms]
+(pass) cliche frozen phrases -> 0.6 [0.16ms]
+(pass) empty -> score 0 / human [0.14ms]
+(pass) signals carry weights summing to 1 [0.21ms]
+
+tests/api/burstiness.api.test.ts:
+(pass) uniform sentence lengths -> 1 [3.86ms]
+(pass) varied sentence lengths -> 0.1538 [0.21ms]
+(pass) fewer than two sentences -> 0 [0.17ms]
+(pass) burstiness participates in the signal set [0.15ms]
+
+tests/ui/app.ui.test.ts:
+The current testing environment is not configured to support act(...)
+(pass) renders 'AI Provenance' title [0.39ms]
+(pass) has the Analyze button and text input [0.11ms]
+
+tests/ui/app.browser.test.ts:
+(pass) real-browser: Analyze shows score + verdict [190.20ms]
+
+tests/ui/burstiness.browser.test.ts:
+(pass) real-browser: burstiness signal row renders [145.55ms]
+
+ 15 pass
+ 0 fail
+ 21 expect() calls
+Ran 15 tests across 6 files. [1394.00ms]
+required=13 passed=13 solved=true
+reward=1

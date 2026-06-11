@@ -1,0 +1,110 @@
+{
+    "id": "d6eb23b0-b6e8-4c0a-8c9f-3c8d520c83cc",
+    "task_name": "codimango/ai-provenance-v2-2032771",
+    "trial_name": "ai-provenance-v2-2032771__Hg2sC2f",
+    "trial_uri": "file:///Users/xiaomengz/Projects/aaiforge/jobs/2026-06-10__21-56-31__77931d/ai-provenance-v2-2032771__Hg2sC2f",
+    "task_id": {
+        "path": "out/ai-provenance-v2-2032771"
+    },
+    "source": null,
+    "task_checksum": "cadcdf81e0beac092803cf4a163bcfbb237444d124548e58c67b77348c237715",
+    "config": {
+        "task": {
+            "path": "out/ai-provenance-v2-2032771",
+            "git_url": null,
+            "git_commit_id": null,
+            "name": null,
+            "ref": null,
+            "overwrite": false,
+            "download_dir": null,
+            "source": null
+        },
+        "trial_name": "ai-provenance-v2-2032771__Hg2sC2f",
+        "trials_dir": "/Users/xiaomengz/Projects/aaiforge/jobs/2026-06-10__21-56-31__77931d",
+        "timeout_multiplier": 1.0,
+        "agent_timeout_multiplier": null,
+        "verifier_timeout_multiplier": null,
+        "agent_setup_timeout_multiplier": null,
+        "environment_build_timeout_multiplier": null,
+        "agent": {
+            "name": "metacode",
+            "import_path": null,
+            "model_name": "meta/avocado_dvsc_tester",
+            "skills": [],
+            "override_timeout_sec": null,
+            "override_setup_timeout_sec": null,
+            "max_timeout_sec": null,
+            "kwargs": {},
+            "env": {},
+            "mcp_servers": []
+        },
+        "environment": {
+            "type": "docker",
+            "import_path": null,
+            "force_build": false,
+            "delete": true,
+            "override_cpus": null,
+            "override_memory_mb": null,
+            "override_storage_mb": null,
+            "override_gpus": null,
+            "suppress_override_warnings": false,
+            "mounts": null,
+            "extra_docker_compose": [
+                "/Users/xiaomengz/Projects/aaiforge/jobs/2026-06-10__21-56-31__77931d/docker-compose-host-network.yaml"
+            ],
+            "env": {},
+            "kwargs": {}
+        },
+        "verifier": {
+            "override_timeout_sec": null,
+            "max_timeout_sec": null,
+            "env": {},
+            "disable": false
+        },
+        "artifacts": [],
+        "extra_instruction_paths": [],
+        "job_id": "85935628-41ca-4a25-856f-c43639ce12d9"
+    },
+    "agent_info": {
+        "name": "metacode",
+        "version": "1.4.11+MetaCode.ext",
+        "model_info": {
+            "name": "avocado_dvsc_tester",
+            "provider": "meta"
+        }
+    },
+    "agent_result": {
+        "n_input_tokens": 773649,
+        "n_cache_tokens": 766720,
+        "n_output_tokens": 2739,
+        "cost_usd": null,
+        "rollout_details": null,
+        "metadata": null
+    },
+    "verifier_result": {
+        "rewards": {
+            "reward": 1.0
+        }
+    },
+    "baseline_result": null,
+    "exception_info": null,
+    "started_at": "2026-06-11T02:56:33.495444Z",
+    "finished_at": "2026-06-11T03:21:33.840283Z",
+    "environment_setup": {
+        "started_at": "2026-06-11T02:56:34.122546Z",
+        "finished_at": "2026-06-11T02:56:59.528456Z"
+    },
+    "agent_setup": {
+        "started_at": "2026-06-11T02:56:59.528517Z",
+        "finished_at": "2026-06-11T02:57:54.889609Z"
+    },
+    "agent_execution": {
+        "started_at": "2026-06-11T02:57:54.890087Z",
+        "finished_at": "2026-06-11T03:21:30.303215Z"
+    },
+    "verifier": {
+        "started_at": "2026-06-11T03:21:30.625493Z",
+        "finished_at": "2026-06-11T03:21:32.258859Z"
+    },
+    "step_results": null
+}

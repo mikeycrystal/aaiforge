@@ -1,0 +1,29 @@
+bun test v1.3.14 (0d9b296a)
+
+tests/ui/analyze.browser.test.ts:
+(pass) real-browser flow: Analyze shows results (robust) [122.12ms]
+
+tests/ui/analyze.ui.test.ts:
+(pass) user flow renders per-signal results (robust) [14.04ms]
+(pass) empty text -> 0 / human [5.33ms]
+(pass) burstiness signal row renders [2.82ms]
+(pass) contract handles exist by role/name [0.05ms]
+
+tests/ui/burstiness.browser.test.ts:
+(pass) real-browser: burstiness row renders [128.77ms]
+
+tests/api/burstiness.contract.test.ts:
+
+# Unhandled error between tests
+-------------------------------
+error: Cannot find module './boot.ts' from '/app/tests/api/burstiness.contract.test.ts'
+-------------------------------
+
+
+ 6 pass
+ 1 fail
+ 1 error
+ 11 expect() calls
+Ran 7 tests across 4 files. [1136.00ms]
+required=10 passed=2 solved=false
+reward=0

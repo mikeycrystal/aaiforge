@@ -1,0 +1,77 @@
+{
+    "schema_version": 1,
+    "created_at": "2026-06-10T23:46:38.759490Z",
+    "harbor": {},
+    "invocation": [
+        "/Users/xiaomengz/.local/bin/codimango",
+        "bench",
+        "run",
+        "-p",
+        "out/ai-provenance-v2-2032771",
+        "-a",
+        "oracle",
+        "-k",
+        "1"
+    ],
+    "n_concurrent_trials": 1,
+    "retry": {
+        "max_retries": 1,
+        "include_exceptions": [
+            "AgentInstallError",
+            "EnvironmentStartTimeoutError",
+            "AgentSetupTimeoutError"
+        ],
+        "exclude_exceptions": [
+            "RewardFileEmptyError",
+            "VerifierTimeoutError",
+            "RewardFileNotFoundError",
+            "VerifierOutputParseError",
+            "AgentTimeoutError"
+        ],
+        "wait_multiplier": 1.0,
+        "min_wait_sec": 1.0,
+        "max_wait_sec": 60.0,
+        "replay_stop_after_consecutive": 0
+    },
+    "trials": [
+        {
+            "task": {
+                "name": "ai-provenance-v2-2032771",
+                "type": "local",
+                "digest": "sha256:aceb9a7eb3afc35dcb8befbcd3c6a6ea8e4242578285e70ee82890d14d4e2287",
+                "path": "out/ai-provenance-v2-2032771"
+            },
+            "timeout_multiplier": 1.0,
+            "agent": {
+                "name": "oracle",
+                "model_name": "oracle",
+                "skills": [],
+                "kwargs": {},
+                "env": {},
+                "mcp_servers": []
+            },
+            "skills": [],
+            "environment": {
+                "type": "docker",
+                "force_build": false,
+                "delete": true,
+                "suppress_override_warnings": false,
+                "extra_docker_compose": [
+                    "/Users/xiaomengz/Projects/aaiforge/jobs/2026-06-10__18-46-38__fa3f7a/docker-compose-host-network.yaml"
+                ],
+                "env": {},
+                "kwargs": {}
+            },
+            "extra_docker_compose": [
+                {
+                    "path": "/Users/xiaomengz/Projects/aaiforge/jobs/2026-06-10__18-46-38__fa3f7a/docker-compose-host-network.yaml",
+                    "digest": "sha256:fb4a8024c458508308576d53bd013b1fb94df56fc9818e6c62249b15e0284de8"
+                }
+            ],
+            "verifier": {
+                "env": {},
+                "disable": false
+            }
+        }
+    ]
+}
