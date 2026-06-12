@@ -1,72 +1,152 @@
 # aaiforge — Product Spec
 
-The single source of truth for what aaiforge is and how it behaves.
+The single source of truth for what aaiforge is and how it behaves. This spec describes the
+**current implementation**; deliberate changes land here *before* the code changes.
 
 ## 1. Purpose
 
-aaiforge lets engineers build real products while their normal, spec-driven commits automatically
-become fair, solvable, validation-passing benchmark tasks (SWE-Bench Licensed format).
+aaiforge lets an engineer build a real product spec-first and have each normal commit turn into a
+fair, validation-ready SWE-Bench-Licensed benchmark task — with minimal extra effort. It is a
+command-line tool for engineers who want their everyday product work to double as benchmark data.
 
 ## 2. Glossary
 
-- **Product repo** — a convention-following web app (1 backend + 1 frontend) that aaiforge scaffolds.
-- **Task** — the generated SWE-Bench-Licensed benchmark artifact.
+- **Product repo** — a convention-following app that aaiforge scaffolds and you build in.
+- **Task** — the generated SWE-Bench-Licensed benchmark artifact (a directory).
+- **Manifest** — `extraction.json` at the root of a product repo. Declares the boot command, the
+  health-check path, the spec file, the test tiers, and the install command that the extractor reads.
+- **Spec-driven commit** — a commit that updates the product spec in the same change as the code.
 
-## 3. Starting a new project
+## 3. Capabilities
 
-The user runs `aaiforge create web-app <name> [dest]`.
+What aaiforge can do, described as a contract: concrete **input**, the **steps** it performs, and
+the concrete **output artifacts** you can build on. The exact commands that invoke these live in §4.
 
-- A new product repo appears at `<dest>/<name>` (default dest = current directory), initialized with git.
-- The repo contains a minimal runnable web app (backend health endpoint + static frontend page), a
-  product spec, a roadmap, a testing-guidelines document, an authoring guide (`CLAUDE.md`), a manifest for the
-  extractor, and an API test for the health endpoint.
-- Every line in the generated repo is useful — there is no demo/example feature to delete.
-- The user's next step is: install dependencies, run `verify:repo` to confirm everything is green,
-  then start building features (spec-first).
-- If the target directory already exists, the command fails (exit 1).
-- If arguments are invalid, the command prints usage and exits (exit 2).
+### 3.1 Scaffold a product repo
+Produces a new, runnable product repo that already follows aaiforge's conventions, ready to build
+in spec-first. Every file is useful — there is no demo feature to delete.
 
-## 4. Extracting a task from a commit
+**Input:** the app kind (currently `web-app`), a project name, and an optional destination.
 
-The user runs `aaiforge extract <repo> <commit>`.
+**Steps:**
+1. Copy the `web-app` template into `<dest>/<name>` (excluding `node_modules` and `.git`).
+2. Set the package name to `<name>`.
+3. Initialize a git repository in the new directory.
 
-**Preconditions** (the conventions the product repo must follow):
-- The spec defines exact, deterministic behavior and is updated in the same commit as the code.
-- Extraction-eligible tests (the API tier) are black-box — they hit the external HTTP surface and
-  never import implementation internals. The UI and unit tiers are repo-local (dev-only, never graded).
-- Implementation code is deterministic (no random/clock/network calls).
-- The repo has a uniform boot command and a health endpoint (`GET /api/health → 200 {ok:true}`).
-- Each feature commit is atomic (one feature, tests green before and after).
-- The repo declares its boot command, spec file, and test tiers in a manifest.
+**Output:** a git-initialized repo at `<dest>/<name>` containing exactly:
+```
+<name>/
+  package.json, tsconfig.json, bun.lock, .gitignore   project + toolchain config
+  extraction.json                                      the manifest (see Glossary)
+  CLAUDE.md                                            authoring guide for building in this repo
+  mission-control/
+    product_spec.md                                    the product spec (Capabilities + User Flows)
+    roadmap.md                                         ordered next slices
+    testing-guidelines.md                              how to write and review tests
+  src/
+    server.ts                                          backend, including a health check
+    ui/  (App.tsx, index.html, main.tsx)               minimal frontend
+  tests/
+    api/  (boot.ts, health.api.test.ts)                black-box API tier — extraction-eligible (graded)
+    ui/   (app.ui.test.ts)                             UI tier — repo-local (never graded)
+    unit/ (.gitkeep placeholder)                       unit tier — repo-local (never graded)
+```
 
-**What happens:**
-- The extractor reads the manifest, diffs the commit against its parent, classifies files by role
-  (spec, implementation, tests), and derives which tests go red→green for this commit.
-- A complete SWE-Bench task directory is emitted: environment (repo at the parent + spec applied),
-  instruction (derived from the spec change), gold patch (hidden), test patch (hidden, injected at
-  grade time), grading lists (FAIL_TO_PASS, PASS_TO_PASS).
-- The entire process is deterministic and uses no LLM.
-- If the commit has no tests that go red→green, extraction fails (exit non-zero).
+### 3.2 Extract a benchmark task from a commit
+Turns a single spec-driven commit into a complete SWE-Bench-Licensed task.
 
-## 5. Verifying a repo is extractable
+**Input:** a product repo, and a commit in it. The repo must have a valid manifest.
 
-The user runs `aaiforge verify <repo>`.
+**Steps:**
+1. Read the manifest as of that commit.
+2. Diff the commit against its parent and classify each changed file (spec / implementation / tests).
+3. Determine which API tests go from failing to passing at the parent state, and which stay passing.
+4. Write the task directory.
 
-- Defaults to the current directory if `<repo>` is omitted.
-- Checks that the manifest is valid (declared paths exist, required fields present).
-- Checks that extraction-eligible tests do not import implementation internals.
-- Checks that implementation code has no nondeterministic calls.
-- Checks that feature/fix commits include a corresponding test change.
-  (Note: only the latest commit (`HEAD`) is checked for commit-shape; older commits are not audited.)
-- Exits 0 on pass, 1 on failure with diagnostic output listing each violation.
-- Intended for the product repo's own pre-commit hooks and CI.
+**Output:** a task directory containing exactly:
+```
+<task>/
+  environment/
+    <repo>.git.tar.zst     the repo at the commit's parent state, solution-free
+    Dockerfile             builds the solver environment and applies the spec change at setup
+    spec.patch             the spec change applied during setup
+  instruction.md           what the solver must accomplish
+  solution/
+    gold.patch             the hidden reference solution
+    solve.sh               applies the gold patch
+  tests/
+    config.json            base commit, patches, and the FAIL_TO_PASS / PASS_TO_PASS lists
+    test.patch             the held-out test change
+    inject/…               the held-out test files, injected at grade time
+    grade.ts, test.sh      the verifier entrypoint
+  task.toml                task metadata (resources, timeouts)
+```
+The generated `Dockerfile`, `solve.sh`, and `test.sh` carry a benchmark canary marker, so the task
+is detectable if it ever leaks into a training corpus.
 
-**Note:** `verify:repo` (the npm script in scaffolded repos) runs `bun test` -- it verifies that
-tests pass. `aaiforge verify` is a separate structural check that validates extraction conventions
-(manifest, black-box tests, determinism, commit shape). Both should be green before extracting.
+**Key properties:**
+- **Deterministic** — the same inputs produce the same task; no LLM is involved.
+- **Leak-free** — the reference solution is not present in the environment the solver sees.
+- **Graded by the black-box surface** — only the API tests act as the verifier; UI and unit tests
+  stay repo-local and are never graded.
 
-## 6. Exit codes
+It fails, with a clear message, if the repo has no valid manifest or the commit produces no test
+that goes from failing to passing.
+
+### 3.3 Check a repo follows extraction conventions
+Reports whether a product repo is shaped so its commits can be extracted into tasks.
+
+**Input:** a product repo.
+
+**Steps:**
+1. Load and validate the manifest.
+2. Run each convention check.
+3. Report a pass, or the list of specific violations.
+
+**Output:** a pass result, or a list of violations. Checks performed:
+- the manifest is valid (required fields present, declared paths exist);
+- the graded (API) tests do not import implementation internals;
+- implementation code avoids nondeterministic calls (clock, randomness, etc.);
+- a feature/fix commit also changes an API test.
+
+## 4. User flows (the CLI)
+
+How you invoke each capability. The command, its arguments, and its options are the user-facing
+contract.
+
+### 4.1 Start a new project
+**`aaiforge create web-app <name> [dest]`** — scaffold a new product repo (§3.1).
+- `<name>` (required): the project name; letters, digits, `-`, and `_` only.
+- `[dest]` (optional): where to create it; defaults to the current directory. The repo appears at
+  `<dest>/<name>`.
+- **You then:** `cd` in, install dependencies, confirm the repo is green, and start building
+  features spec-first.
+- **Corner cases:** if the target already exists it fails rather than overwrite; missing or invalid
+  arguments print usage.
+
+### 4.2 Extract a task from a commit
+**`aaiforge extract <repo> <commit>`** — extract a task (§3.2) from `<commit>` in `<repo>`.
+- `<repo>` (required): path to the product repo.
+- `<commit>` (required): the commit to turn into a task.
+- **You then:** see where the task was written and how many tests go failing→passing versus
+  stay-passing.
+- **Corner cases:** a non-existent repo path, an invalid manifest, or a commit with no
+  failing→passing test fails with a message.
+
+### 4.3 Check a repo is extractable
+**`aaiforge verify [repo]`** — run the convention checks (§3.3).
+- `[repo]` (optional): the repo to check; defaults to the current directory.
+- **Corner cases:** a missing or invalid manifest, or any convention violation, is reported and the
+  command fails.
+
+## 5. Exit codes
 
 - `0` — success.
-- `1` — runtime error (e.g. extraction failed, verify found violations, target already exists).
-- `2` — usage error (bad/missing arguments).
+- `1` — runtime error (extraction failed, a check found violations, or the create target exists).
+- `2` — usage error (bad or missing arguments).
+
+## 6. Out of scope
+
+Task *quality* validation — whether a task passes an oracle run, and how hard it is for models — is
+done with the official benchmarking tools, not aaiforge. App kinds beyond `web-app` and other
+future directions live in [`roadmap.md`](./roadmap.md).

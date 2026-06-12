@@ -19,6 +19,23 @@ review tests.
 - The spec owns *what* the product does and the *why* behind decisions. Implementation specifics live in
   code; reference them from the spec only when the wire shape or user-visible contract depends on them.
 
+### Product spec structure
+
+`mission-control/product_spec.md` is written as a contract for the person *using* the tool. Structure:
+**Purpose → Glossary → Capabilities → User Flows → Exit codes → Out of scope.**
+
+- **Capabilities** — what the tool does, each as a concrete contract: **Input → Steps → Output**.
+  Enumerate the output *artifacts* exactly (the scaffolded repo's file tree, the generated task's
+  directory contents) — they are what consumers build on, so be specific, not vague.
+- **User Flows** — the CLI surface: for each goal, the exact command with its arguments, options, and
+  defaults, what the user sees, and corner cases. Natural language wrapped around a precise command
+  contract.
+- **Spec owns *what*, code owns *how*.** For a CLI tool the command names, flags, exit codes, and the
+  *shapes* of produced artifacts are user-facing and belong in the spec; the engine internals
+  (git-diff mechanics, file classification, how artifacts are assembled) do not.
+- **Keep it current.** The spec describes what is implemented today; change the spec first, then the
+  code — never let them silently diverge.
+
 **Working with the roadmap:**
 - When the user parks an idea ("we may want X later", "park this"), capture it in `roadmap.md` along with
   the **context of the discussion** (why it came up, what the trade-off was). Don't write a one-line title
