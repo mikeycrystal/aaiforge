@@ -32,8 +32,8 @@ The user runs `aaiforge extract <repo> <commit>`.
 
 **Preconditions** (the conventions the product repo must follow):
 - The spec defines exact, deterministic behavior and is updated in the same commit as the code.
-- Extraction-eligible tests (API + browser tiers) are black-box — they hit the external surface and
-  never import implementation internals.
+- Extraction-eligible tests (the API tier) are black-box — they hit the external HTTP surface and
+  never import implementation internals. The UI and unit tiers are repo-local (dev-only, never graded).
 - Implementation code is deterministic (no random/clock/network calls).
 - The repo has a uniform boot command and a health endpoint (`GET /api/health → 200 {ok:true}`).
 - Each feature commit is atomic (one feature, tests green before and after).

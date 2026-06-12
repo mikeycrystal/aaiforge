@@ -6,12 +6,12 @@ import { mkdirSync, cpSync, rmSync, existsSync, mkdtempSync } from "node:fs";
 import { join, basename } from "node:path";
 import { tmpdir } from "node:os";
 
-import { parseBunTestOutput, parseTestNames, classifyFiles } from "./parsers.ts";
+import { parseBunTestOutput, classifyFiles } from "./parsers.ts";
 import { emitArtifacts } from "./artifacts.ts";
 import type { ExtractionManifest, ExtractResult } from "./types.ts";
 
 // Re-export everything consumers need
-export { parseBunTestOutput, parseTestNames, classifyFiles } from "./parsers.ts";
+export { parseBunTestOutput, classifyFiles } from "./parsers.ts";
 export type { ExtractionManifest, ExtractResult } from "./types.ts";
 
 // -- helpers --
@@ -51,31 +51,6 @@ function runTestsInWorktree(
   }
 }
 
-// -- UI results derivation --
-
-/** Derive UI browser test pass/fail lists from the diff (chromium can't run locally). */
-function deriveUiResults(
-  repo: string, commit: string, base: string, uiDir: string,
-  changedTests: Array<{ st: string; path: string }>
-): { ui_f2p: string[]; ui_p2p: string[] } {
-  const uiBrowserFiles = changedTests.filter(x => x.path.startsWith(uiDir + "/") && x.path.endsWith(".browser.test.ts"));
-  const ui_f2p = uiBrowserFiles.filter(x => x.st === "A")
-    .flatMap(x => parseTestNames(git(repo, "show", `${commit}:${x.path}`)));
-
-  let headUiBrowser: string[] = [];
-  try {
-    const lsOutput = git(repo, "ls-tree", "-r", "--name-only", `${base}:${uiDir}`);
-    headUiBrowser = lsOutput.trim().split("\n").filter(f => f.endsWith(".browser.test.ts"));
-  } catch {
-    // No UI dir at base commit -- no existing browser tests
-  }
-  const ui_p2p = headUiBrowser.flatMap(f => {
-    try { return parseTestNames(git(repo, "show", `${base}:${uiDir}/${f}`)); } catch { return []; }
-  });
-
-  return { ui_f2p, ui_p2p };
-}
-
 // -- main extract --
 
 export function extract(repo: string, commit: string, outDir: string): ExtractResult {
@@ -89,45 +64,28 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   // classify
   const nameStatus = git(repo, "diff", "--name-status", base, commit).trim().split("\n").filter(Boolean)
     .map(l => { const [st, ...p] = l.split("\t"); return { st, path: p.join("\t") }; });
-  const { apiDir, uiDir, srcPaths, changedTests } = classifyFiles(nameStatus, cfg);
+  const { apiDir, srcPaths, changedTests } = classifyFiles(nameStatus, cfg);
 
   const diff = (...paths: string[]) => git(repo, "diff", base, commit, "--", ...paths);
   const specPatch = diff(specFile);
   const goldPatch = srcPaths.length ? diff(...srcPaths) : "";
-  const testPatch = diff(apiDir, uiDir);
+  // Only the API tier is graded, so the held-out test patch covers the API tier alone.
+  const testPatch = diff(apiDir);
 
-  // red->green: run bun test at base (with new tests injected)
+  // red->green: run the API tier at base (with the new tests injected) and observe results.
   mkdirSync(outDir, { recursive: true });
   const apiResults = runTestsInWorktree(repo, base, outDir, testPatch, apiDir);
 
-  const api_f2p = Object.entries(apiResults).filter(([, s]) => s === "FAILED").map(([n]) => n);
-  const api_p2p = Object.entries(apiResults).filter(([, s]) => s === "PASSED").map(([n]) => n);
-
-  // UI tier: derive from the diff (chromium can't run locally)
-  const { ui_f2p, ui_p2p } = deriveUiResults(repo, commit, base, uiDir, changedTests);
-
-  // Determine if browser tests exist: either changed tests include .browser.test.ts files,
-  // or the base commit's uiDir tree contains .browser.test.ts files.
-  const changedHasBrowser = changedTests.some(x => x.path.endsWith(".browser.test.ts"));
-  let baseHasBrowser = false;
-  try {
-    const lsOutput = git(repo, "ls-tree", "-r", "--name-only", `${base}:${uiDir}`);
-    baseHasBrowser = lsOutput.trim().split("\n").some(f => f.endsWith(".browser.test.ts"));
-  } catch {
-    // No UI dir at base commit
-  }
-  const hasBrowserTests = changedHasBrowser || baseHasBrowser;
-
-  const FAIL_TO_PASS = [...api_f2p, ...ui_f2p];
-  const PASS_TO_PASS = [...api_p2p, ...ui_p2p];
+  const FAIL_TO_PASS = Object.entries(apiResults).filter(([, s]) => s === "FAILED").map(([n]) => n);
+  const PASS_TO_PASS = Object.entries(apiResults).filter(([, s]) => s === "PASSED").map(([n]) => n);
 
   // emit task artifacts
   emitArtifacts({
     outDir,
     repo: { repoName, repoPath: repo, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },
     patches: { specPatch, goldPatch, testPatch },
-    tests: { apiDir, uiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests, hasBrowserTests },
-    config: { specFile, bootCmd: cfg.boot_cmd, installCmd: cfg.install_cmd },
+    tests: { apiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
+    config: { specFile, installCmd: cfg.install_cmd },
   });
 
   // Create the bare repo tarball (after emitArtifacts since it creates environment/)
@@ -135,6 +93,18 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   const tmpDir = mkdtempSync(join(tmpdir(), `${repoName}-`));
   const tmpBare = join(tmpDir, `${repoName}.git`);
   execFileSync("git", ["clone", "--bare", "-q", repo, tmpBare]);
+  // Anti-leak: a bare clone carries every ref, including the commit being extracted (whose tree
+  // is the gold solution). Reduce the env to base + its ancestors only — point a single ref at
+  // base, delete the rest, and prune — so the gold (feature) commit is not shippable/readable.
+  execFileSync("git", ["-C", tmpBare, "branch", "-f", "base", base]);
+  execFileSync("git", ["-C", tmpBare, "symbolic-ref", "HEAD", "refs/heads/base"]);
+  const otherRefs = execFileSync("git", ["-C", tmpBare, "for-each-ref", "--format=%(refname)"], { encoding: "utf8" })
+    .split("\n").filter(Boolean).filter(r => r !== "refs/heads/base");
+  if (otherRefs.length) {
+    execFileSync("git", ["-C", tmpBare, "update-ref", "--stdin"], { input: otherRefs.map(r => `delete ${r}\n`).join("") });
+  }
+  execFileSync("git", ["-C", tmpBare, "reflog", "expire", "--all", "--expire=now"]);
+  execFileSync("git", ["-C", tmpBare, "gc", "--prune=now", "--quiet"]);
   execFileSync("tar", ["--zstd", "-cf", join(outDir, "environment", `${repoName}.git.tar.zst`), "-C", tmpDir, `${repoName}.git`]);
   rmSync(tmpDir, { recursive: true, force: true });
 

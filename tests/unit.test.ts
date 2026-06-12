@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test";
-import { parseBunTestOutput, parseTestNames, classifyFiles } from "../extractor/index.ts";
+import { parseBunTestOutput, classifyFiles } from "../extractor/index.ts";
 
 describe("parseBunTestOutput", () => {
   test("parses pass/fail lines from bun test output", () => {
@@ -32,25 +32,6 @@ describe("parseBunTestOutput", () => {
   });
 });
 
-describe("parseTestNames", () => {
-  test("extracts test names from test source", () => {
-    const src = `
-test("health returns ok", async () => {});
-test("echo works", () => {});
-`;
-    expect(parseTestNames(src)).toEqual(["health returns ok", "echo works"]);
-  });
-
-  test("handles skipIf", () => {
-    const src = `test.skipIf(!RUN)("browser test", async () => {});`;
-    expect(parseTestNames(src)).toEqual(["browser test"]);
-  });
-
-  test("returns empty for no tests", () => {
-    expect(parseTestNames("const x = 1;")).toEqual([]);
-  });
-});
-
 describe("classifyFiles", () => {
   const cfg = {
     spec_file: "mission-control/product_spec.md",
@@ -62,20 +43,28 @@ describe("classifyFiles", () => {
       { st: "M", path: "mission-control/product_spec.md" },
       { st: "M", path: "src/server.ts" },
       { st: "A", path: "tests/api/new.test.ts" },
-      { st: "A", path: "tests/ui/new.browser.test.ts" },
       { st: "M", path: "tests/unit/internal.test.ts" },
     ];
     const result = classifyFiles(files, cfg);
     expect(result.srcPaths).toEqual(["src/server.ts"]);
-    expect(result.changedTests).toHaveLength(2);
-    expect(result.changedTests.map(t => t.path)).toEqual([
-      "tests/api/new.test.ts",
-      "tests/ui/new.browser.test.ts",
-    ]);
+    expect(result.changedTests).toHaveLength(1);
+    expect(result.changedTests.map(t => t.path)).toEqual(["tests/api/new.test.ts"]);
   });
 
   test("excludes unit tests from eligible tests", () => {
     const files = [{ st: "A", path: "tests/unit/foo.test.ts" }];
+    const result = classifyFiles(files, cfg);
+    expect(result.changedTests).toHaveLength(0);
+    expect(result.srcPaths).toEqual([]);
+  });
+
+  test("UI tier is repo-local: excluded from both graded tests and srcPaths", () => {
+    // Only the API tier is extraction-eligible. UI tests (both happy-dom *.ui.test.ts and any
+    // *.browser.test.ts) must be ignored — never graded, never folded into the gold patch.
+    const files = [
+      { st: "A", path: "tests/ui/app.ui.test.ts" },
+      { st: "D", path: "tests/ui/app.browser.test.ts" },
+    ];
     const result = classifyFiles(files, cfg);
     expect(result.changedTests).toHaveLength(0);
     expect(result.srcPaths).toEqual([]);

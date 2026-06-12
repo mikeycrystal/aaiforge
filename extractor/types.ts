@@ -42,15 +42,12 @@ export interface EmitArtifactsOptions {
   };
   tests: {
     apiDir: string;
-    uiDir: string;
     FAIL_TO_PASS: string[];
     PASS_TO_PASS: string[];
     changedTests: Array<{ st: string; path: string }>;
-    hasBrowserTests: boolean;
   };
   config: {
     specFile: string;
-    bootCmd: string;
     installCmd: string;
   };
 }

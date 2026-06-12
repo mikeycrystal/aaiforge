@@ -13,12 +13,6 @@ export function parseBunTestOutput(output: string): Record<string, "PASSED" | "F
   return r;
 }
 
-/** Parse test names from source (for UI browser tests where we can't run chromium locally).
- *  Does not combine describe block names. Browser test files should use flat test() calls. */
-export function parseTestNames(src: string): string[] {
-  return [...src.matchAll(/test(?:\.skipIf\([^)]*\))?\(\s*["'`](.+?)["'`]/g)].map(m => m[1]);
-}
-
 /** Classify changed files by role using extraction.json config.
  *  Returns apiDir, uiDir, srcPaths, and changedTests. */
 export function classifyFiles(
@@ -28,9 +22,13 @@ export function classifyFiles(
   const apiDir = cfg.test_tiers.api ?? "tests/api";
   const uiDir = cfg.test_tiers.ui ?? "tests/ui";
   const unitDir = cfg.test_tiers.unit ?? "tests/unit";
-  const isEligibleTest = (f: string) => f.startsWith(apiDir + "/") || f.startsWith(uiDir + "/");
+  // Only the API tier is extraction-eligible (black-box HTTP, runnable deterministically).
+  // The UI tier (happy-dom *.ui.test.ts imports client internals; *.browser.test.ts needs a
+  // real browser we can't run at extract time) is repo-local — never graded, never in the gold
+  // patch — exactly like the unit tier.
+  const isEligibleTest = (f: string) => f.startsWith(apiDir + "/");
   const isSpec = (f: string) => f === cfg.spec_file;
-  const isUnit = (f: string) => f.startsWith(unitDir + "/");
+  const isRepoLocalTest = (f: string) => f.startsWith(unitDir + "/") || f.startsWith(uiDir + "/");
   // Exclude known meta/config files from being classified as implementation srcPaths
   const isMetaOrConfig = (f: string) => {
     if (f === "extraction.json" || f === "bun.lock" || f === ".gitignore") return true;
@@ -44,7 +42,7 @@ export function classifyFiles(
   return {
     apiDir, uiDir,
     srcPaths: nameStatus.map(x => x.path).filter(f =>
-      !isEligibleTest(f) && !isSpec(f) && !isUnit(f) && !isMetaOrConfig(f)),
+      !isEligibleTest(f) && !isSpec(f) && !isRepoLocalTest(f) && !isMetaOrConfig(f)),
     changedTests: nameStatus.filter(x => isEligibleTest(x.path) && x.st !== "D"),
   };
 }

@@ -12,10 +12,9 @@ Use the lowest tier that proves the behavior.
 
 | Tier | What's real | What's faked | When to use |
 |---|---|---|---|
-| **Unit** (`tests/unit/`) | The module under test | Everything else | Pure logic, single-module behavior. Most tests live here. |
-| **API** (`tests/api/`) | Real server (booted via `boot.ts`) | Nothing — hits real HTTP | Cross-module behavior at the HTTP boundary. **Black-box only — never `import` from `src/`.** These are extraction-eligible. |
-| **UI / Browser** (`tests/ui/*.browser.test.ts`) | Real browser (Playwright), real server | Nothing | UI flow, DOM structure. Gated by `BROWSER=1` (needs Chromium). **Black-box only.** Extraction-eligible. |
-| **UI / Local** (`tests/ui/*.ui.test.ts`) | happy-dom, real server | Browser | Fast local stand-in for browser tests. May import client code. Not extraction-eligible. |
+| **Unit** (`tests/unit/`) | The module under test | Everything else | Pure logic, single-module behavior. Most tests live here. Repo-local (not graded). |
+| **API** (`tests/api/`) | Real server (booted via `boot.ts`) | Nothing — hits real HTTP | Cross-module behavior at the HTTP boundary. **Black-box only — never `import` from `src/`.** This is the only extraction-eligible tier (it becomes the graded verifier). |
+| **UI** (`tests/ui/*.ui.test.ts`) | happy-dom, real component | Browser | Fast local check of client rendering. May import client code. Repo-local (not graded). |
 
 ## Naming
 
@@ -41,6 +40,6 @@ Test names describe behavior, not the function being tested.
 - [ ] Picked the lowest tier that proves the behavior.
 - [ ] One behavior per test.
 - [ ] Test name describes behavior, not implementation.
-- [ ] API + browser tests do NOT `import` from `src/`.
+- [ ] API tests do NOT `import` from `src/`.
 - [ ] Asserts on structured output, not free-form text.
 - [ ] No timeout bumped to mask a flake.

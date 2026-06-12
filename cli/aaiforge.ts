@@ -119,13 +119,10 @@ function doVerify() {
     if (v === undefined || v === "") errs.push(`manifest: missing ${k}`);
   }
 
-  // (2) no src/ imports in extraction-eligible tests (recurse into subdirs)
-  for (const dir of [apiDir, uiDir].filter(Boolean)) {
-    const abs = join(repo, dir!);
-    if (!existsSync(abs)) continue;
-    for (const f of walkDir(abs)) {
-      if (dir === uiDir && !f.endsWith(".browser.test.ts")) continue;
-      if (dir === apiDir && !f.endsWith(".test.ts")) continue;
+  // (2) no src/ imports in extraction-eligible tests (the API tier only; recurse into subdirs)
+  if (apiDir && existsSync(join(repo, apiDir))) {
+    for (const f of walkDir(join(repo, apiDir))) {
+      if (!f.endsWith(".test.ts")) continue;
       if (/from\s+["'][^"']*\/src\//.test(readFileSync(f, "utf8"))) {
         errs.push(`black-box: ${f.replace(repo + "/", "")} imports from src/`);
       }
@@ -163,10 +160,9 @@ function doVerify() {
         const ns = execFileSync("git", ["-C", repo, "diff", "--name-only", "HEAD~1", "HEAD"], { encoding: "utf8" })
           .trim().split("\n").filter(Boolean);
         const touchesSrc = ns.some(f => f.startsWith("src/"));
-        const touchesTest = ns.some(f =>
-          (apiDir && f.startsWith(apiDir + "/")) || (uiDir && f.startsWith(uiDir + "/")));
+        const touchesTest = ns.some(f => apiDir && f.startsWith(apiDir + "/"));
         if (touchesSrc && !touchesTest) {
-          errs.push(`commit-shape: feat/fix changes src/ but adds no api or ui test`);
+          errs.push(`commit-shape: feat/fix changes src/ but adds no api test`);
         }
       }
     } catch {

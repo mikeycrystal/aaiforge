@@ -48,9 +48,11 @@ SWE-Bench task by `aaiforge extract`. To keep extraction working:
 
 - **`extraction.json`** declares the boot command, spec file path, and test tier directories.
   Keep it in sync if you move or rename any of these.
-- **Test tiers:** API tests (`tests/api/`) and browser tests (`tests/ui/*.browser.test.ts`) are
-  extraction-eligible -- they must be black-box (never `import` from `src/`). Unit tests
-  (`tests/unit/`) and UI-local tests (`tests/ui/*.ui.test.ts`) may import internals.
+- **Test tiers:** API tests (`tests/api/`) are the only extraction-eligible tier -- they must be
+  black-box (never `import` from `src/`), since they become the graded verifier. Unit tests
+  (`tests/unit/`) and UI tests (`tests/ui/`) are repo-local: dev-only, may import internals, and
+  are never graded. If you want UI behavior graded, assert it black-box at the HTTP layer (e.g.
+  check the served HTML in an API test).
 - **`tests/api/boot.ts`** starts the server on a dynamic port and waits for `/api/health` to
   respond. All API tests use it via `startServer()`.
 - **Determinism:** implementation code in `src/` must not use `Date.now()`, `Math.random()`,

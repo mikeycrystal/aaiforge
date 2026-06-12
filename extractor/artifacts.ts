@@ -19,9 +19,8 @@ function writeArtifact(outDir: string, relPath: string, content: string): void {
 
 // -- individual artifact emitters --
 
-function emitDockerfile(outDir: string, repoName: string, base: string, installCmd: string, hasBrowserTests: boolean): void {
+function emitDockerfile(outDir: string, repoName: string, base: string, installCmd: string): void {
   // oven/bun:1 is intentionally unpinned to track the latest 1.x release.
-  const playwrightLine = hasBrowserTests ? "\nRUN bunx playwright install --with-deps chromium" : "";
   writeArtifact(outDir, "environment/Dockerfile", `${CANARY}
 FROM oven/bun:1
 WORKDIR /app
@@ -31,43 +30,20 @@ COPY spec.patch /tmp/spec.patch
 RUN git config --global --add safe.directory '*' && git config --global user.email t@t && git config --global user.name t \\
  && tar --zstd -xf /tmp/r.tar.zst -C /tmp/ && git clone /tmp/${repoName}.git /app && cd /app && git checkout ${base} \\
  && git apply /tmp/spec.patch && git commit -aqm "spec (task setup)" && rm -rf /tmp/r.tar.zst /tmp/${repoName}.git /tmp/spec.patch
-RUN ${installCmd}${playwrightLine}
+RUN ${installCmd}
 RUN mkdir -p /logs/verifier
 `);
 }
 
-function emitInstruction(outDir: string, specPatch: string, specFile: string, bootCmd: string): void {
-  const specRegions = specPatch.split("\n").filter(l => l.startsWith("@@"))
-    .map(l => (l.split("@@")[2] || "").trim()).filter(Boolean);
-
-  // When specRegions is empty, include the raw added lines from the spec diff as context.
-  let changedSection: string;
-  if (specRegions.length) {
-    changedSection = specRegions.map(s => `- ${s}`).join("\n");
-  } else {
-    const addedLines = specPatch.split("\n")
-      .filter(l => l.startsWith("+") && !l.startsWith("+++"))
-      .map(l => l.slice(1).trim())
-      .filter(Boolean);
-    if (addedLines.length > 20) {
-      changedSection = addedLines.slice(0, 15).map(s => `- ${s}`).join("\n")
-        + "\n- (see the full spec for remaining changes)";
-    } else {
-      changedSection = addedLines.length
-        ? addedLines.map(s => `- ${s}`).join("\n")
-        : "- (review the full spec for changes)";
-    }
-  }
-
+function emitInstruction(outDir: string, specFile: string): void {
+  // Minimal, human-authored surface. The spec change is applied in the environment, so the agent
+  // reads the spec itself rather than relying on a lossy auto-generated diff summary. Engineers
+  // append task-specific notes below this in the emitted instruction.md.
   writeArtifact(outDir, "instruction.md", `# Implement the updated product spec
 
-\`${specFile}\` was updated to specify new behavior. Update the code so the app conforms to the
-spec while keeping existing behavior intact. Do **not** modify the tests or the spec.
-
-Changed regions:
-${changedSection}
-
-The app boots with \`${bootCmd}\`.
+The product spec at \`${specFile}\` was updated to specify new behavior. Read the spec and update
+the code so the app conforms to it while keeping existing behavior intact. Do **not** modify the
+tests or the spec.
 `);
 }
 
@@ -88,16 +64,15 @@ function emitGrader(outDir: string): void {
   writeArtifact(outDir, "tests/grade.ts", gradeTemplate);
 }
 
-function emitTestScript(outDir: string, apiDir: string, uiDir: string, hasBrowserTests: boolean): void {
-  const testDirs = hasBrowserTests ? `${apiDir} ${uiDir}` : apiDir;
+function emitTestScript(outDir: string, apiDir: string): void {
+  // Only the API tier is graded. Other tiers (unit, UI) are repo-local and left unrun.
   writeArtifact(outDir, "tests/test.sh", `#!/bin/bash
 ${CANARY}
 set -euo pipefail
 mkdir -p /logs/verifier
 cd /app
 cp -r /tests/inject/. /app/
-export BROWSER=1
-bun test ${testDirs} > /tmp/out.txt 2>&1 || true
+bun test ${apiDir} > /tmp/out.txt 2>&1 || true
 cat /tmp/out.txt
 bun /tests/grade.ts || echo 0 > /logs/verifier/reward.txt
 echo "reward=$(cat /logs/verifier/reward.txt 2>/dev/null)"
@@ -109,7 +84,7 @@ exit 0
 function emitConfigJson(
   outDir: string, repoName: string, base: string, commit: string,
   goldPatch: string, testPatch: string,
-  apiDir: string, uiDir: string,
+  apiDir: string,
   FAIL_TO_PASS: string[], PASS_TO_PASS: string[]
 ): void {
   writeArtifact(outDir, "tests/config.json", JSON.stringify({
@@ -117,7 +92,7 @@ function emitConfigJson(
     instance_id: `aai_${repoName}_${base.slice(0, 7)}_${commit.slice(0, 7)}`,
     base_commit: base, patch: goldPatch, test_patch: testPatch,
     fail_to_pass: FAIL_TO_PASS, pass_to_pass: PASS_TO_PASS,
-    selected_test_files_to_run: [apiDir, uiDir],
+    selected_test_files_to_run: [apiDir],
     before_repo_set_cmd: ":",
   }, null, 2));
 }
@@ -174,8 +149,8 @@ export function emitArtifacts(opts: EmitArtifactsOptions): void {
     outDir,
     repo: { repoName, repoPath, base, commit, gitShow },
     patches: { specPatch, goldPatch, testPatch },
-    tests: { apiDir, uiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests, hasBrowserTests },
-    config: { specFile, bootCmd, installCmd },
+    tests: { apiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
+    config: { specFile, installCmd },
   } = opts;
 
   mkdirSync(join(outDir, "environment"), { recursive: true });
@@ -193,11 +168,11 @@ export function emitArtifacts(opts: EmitArtifactsOptions): void {
   }
 
 
-  emitDockerfile(outDir, repoName, base, installCmd, hasBrowserTests);
-  emitInstruction(outDir, specPatch, specFile, bootCmd);
+  emitDockerfile(outDir, repoName, base, installCmd);
+  emitInstruction(outDir, specFile);
   emitSolveScript(outDir);
   emitGrader(outDir);
-  emitTestScript(outDir, apiDir, uiDir, hasBrowserTests);
-  emitConfigJson(outDir, repoName, base, commit, goldPatch, testPatch, apiDir, uiDir, FAIL_TO_PASS, PASS_TO_PASS);
+  emitTestScript(outDir, apiDir);
+  emitConfigJson(outDir, repoName, base, commit, goldPatch, testPatch, apiDir, FAIL_TO_PASS, PASS_TO_PASS);
   emitTaskToml(outDir, repoName, commit, repoPath);
 }
