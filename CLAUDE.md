@@ -33,8 +33,9 @@ review tests.
 - **Spec owns *what*, code owns *how*.** For a CLI tool the command names, flags, exit codes, and the
   *shapes* of produced artifacts are user-facing and belong in the spec; the engine internals
   (git-diff mechanics, file classification, how artifacts are assembled) do not.
-- **Keep it current.** The spec describes what is implemented today; change the spec first, then the
-  code — never let them silently diverge.
+- **Keep it current.** The spec describes what is implemented today; let the spec lead the design,
+  then implement. Land the spec change and the code that satisfies it **in the same commit** so they
+  never silently diverge — this is about the spec leading the design, not a separate spec-first commit.
 
 **Working with the roadmap:**
 - When the user parks an idea ("we may want X later", "park this"), capture it in `roadmap.md` along with

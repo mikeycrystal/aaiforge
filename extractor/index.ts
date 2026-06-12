@@ -21,6 +21,82 @@ function git(repo: string, ...args: string[]): string {
   return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
+/** Does `path` (file or directory) exist in the tree of `commit`? */
+function existsAtCommit(repo: string, commit: string, path: string): boolean {
+  try {
+    git(repo, "cat-file", "-e", `${commit}:${path}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// -- manifest --
+
+/** The conventional defaults assumed when extraction.json is absent or a field is missing.
+ *  These mirror the web-app template so a repo built from it works without an explicit manifest. */
+export const DEFAULT_MANIFEST: ExtractionManifest = {
+  runtime: "bun",
+  boot_cmd: "PORT=${PORT} bun src/server.ts",
+  health_path: "/api/health",
+  spec_file: "mission-control/product_spec.md",
+  test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
+  install_cmd: "bun install",
+};
+
+/** Load the manifest from the commit being extracted (best-effort).
+ *  - absent extraction.json -> conventional defaults (warning).
+ *  - present but invalid JSON -> throw (critical).
+ *  - present + valid -> each missing/empty required field falls back to a default (warning). */
+export function loadManifest(repo: string, commit: string): { cfg: ExtractionManifest; warnings: string[] } {
+  const warnings: string[] = [];
+
+  let raw: string;
+  try {
+    raw = git(repo, "show", `${commit}:extraction.json`);
+  } catch {
+    // extraction.json is absent at this commit -> fall back to conventions.
+    warnings.push("no extraction.json found; assumed conventional defaults");
+    return { cfg: { ...DEFAULT_MANIFEST, test_tiers: { ...DEFAULT_MANIFEST.test_tiers } }, warnings };
+  }
+
+  let parsed: Partial<ExtractionManifest>;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new Error(`extraction.json is not valid JSON: ${msg}`);
+  }
+
+  const cfg: ExtractionManifest = {
+    runtime: DEFAULT_MANIFEST.runtime,
+    boot_cmd: DEFAULT_MANIFEST.boot_cmd,
+    health_path: DEFAULT_MANIFEST.health_path,
+    spec_file: DEFAULT_MANIFEST.spec_file,
+    test_tiers: { ...DEFAULT_MANIFEST.test_tiers },
+    install_cmd: DEFAULT_MANIFEST.install_cmd,
+  };
+
+  const stringFields = ["runtime", "boot_cmd", "health_path", "spec_file", "install_cmd"] as const;
+  for (const f of stringFields) {
+    const v = parsed[f];
+    if (typeof v === "string" && v !== "") cfg[f] = v;
+    else warnings.push(`extraction.json: missing "${f}"; assumed default "${cfg[f]}"`);
+  }
+
+  if (parsed.test_tiers && typeof parsed.test_tiers === "object") {
+    for (const tier of ["api", "ui", "unit"] as const) {
+      const v = parsed.test_tiers[tier];
+      if (typeof v === "string" && v !== "") cfg.test_tiers[tier] = v;
+      else warnings.push(`extraction.json: missing "test_tiers.${tier}"; assumed default "${cfg.test_tiers[tier]}"`);
+    }
+  } else {
+    warnings.push(`extraction.json: missing "test_tiers"; assumed conventional defaults`);
+  }
+
+  return { cfg, warnings };
+}
+
 // -- worktree test runner --
 
 /** Checkout the base commit in a worktree, inject new tests, run bun test, return parsed results. */
@@ -53,13 +129,18 @@ function runTestsInWorktree(
 
 // -- main extract --
 
-export function extract(repo: string, commit: string, outDir: string): ExtractResult {
-  // Read extraction.json from the commit being extracted (not from the working tree).
-  const cfg: ExtractionManifest = JSON.parse(git(repo, "show", `${commit}:extraction.json`));
+export function extract(repo: string, commit: string, outDir: string, taskName: string): ExtractResult {
+  // Load the manifest first so a malformed extraction.json aborts (throws) before any mkdir/write.
+  const { cfg, warnings } = loadManifest(repo, commit);
   const repoName = basename(repo);
   const base = git(repo, "rev-parse", `${commit}^`).trim();
   const subject = git(repo, "log", "-1", "--format=%s", commit).trim();
   const specFile = cfg.spec_file;
+  const apiTier = cfg.test_tiers.api ?? DEFAULT_MANIFEST.test_tiers.api!;
+
+  // Declared-path check: warn if the spec file or graded API dir is absent at the commit.
+  if (!existsAtCommit(repo, commit, specFile)) warnings.push(`spec file "${specFile}" does not exist at the commit`);
+  if (!existsAtCommit(repo, commit, apiTier)) warnings.push(`API test dir "${apiTier}" does not exist at the commit`);
 
   // classify
   const nameStatus = git(repo, "diff", "--name-status", base, commit).trim().split("\n").filter(Boolean)
@@ -72,6 +153,13 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   // Only the API tier is graded, so the held-out test patch covers the API tier alone.
   const testPatch = diff(apiDir);
 
+  const specChanged = specPatch.trim() !== "";
+  const codeChanged = goldPatch.trim() !== "";
+  const apiTestsChanged = changedTests.length;
+  if (!specChanged) warnings.push("commit does not change the product spec (instruction.md may be misleading)");
+  if (!codeChanged) warnings.push("commit has no implementation change (the gold patch is empty)");
+  if (apiTestsChanged === 0) warnings.push("commit changes no API tests (no held-out verifier was added)");
+
   // red->green: run the API tier at base (with the new tests injected) and observe results.
   mkdirSync(outDir, { recursive: true });
   const apiResults = runTestsInWorktree(repo, base, outDir, testPatch, apiDir);
@@ -79,10 +167,12 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   const FAIL_TO_PASS = Object.entries(apiResults).filter(([, s]) => s === "FAILED").map(([n]) => n);
   const PASS_TO_PASS = Object.entries(apiResults).filter(([, s]) => s === "PASSED").map(([n]) => n);
 
+  if (FAIL_TO_PASS.length === 0) warnings.push("no API test goes from failing to passing (no reward signal; not gradeable as-is)");
+
   // emit task artifacts
   emitArtifacts({
     outDir,
-    repo: { repoName, repoPath: repo, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },
+    repo: { repoName, taskName, repoPath: repo, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },
     patches: { specPatch, goldPatch, testPatch },
     tests: { apiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
     config: { specFile, installCmd: cfg.install_cmd },
@@ -108,5 +198,5 @@ export function extract(repo: string, commit: string, outDir: string): ExtractRe
   execFileSync("tar", ["--zstd", "-cf", join(outDir, "environment", `${repoName}.git.tar.zst`), "-C", tmpDir, `${repoName}.git`]);
   rmSync(tmpDir, { recursive: true, force: true });
 
-  return { base, subject, FAIL_TO_PASS, PASS_TO_PASS, outDir };
+  return { base, subject, FAIL_TO_PASS, PASS_TO_PASS, outDir, warnings, specChanged, codeChanged, apiTestsChanged };
 }

@@ -1,7 +1,7 @@
 import { test, expect, beforeAll, afterAll, describe } from "bun:test";
 import { existsSync, readFileSync, rmSync, mkdirSync, writeFileSync, mkdtempSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join, resolve } from "node:path";
+import { join, resolve, basename } from "node:path";
 import { tmpdir } from "node:os";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -72,6 +72,60 @@ function createMockRepo(dir: string): void {
     `import { test, expect, beforeAll, afterAll } from "bun:test";\nimport { startServer, type Server } from "./boot.ts";\n\nlet srv: Server;\nbeforeAll(async () => { srv = await startServer(); });\nafterAll(() => srv?.stop());\n\ntest("health", async () => {\n  const r = await fetch(srv.baseUrl + "/api/health");\n  expect(r.status).toBe(200);\n});\n`);
 }
 
+// -- shared feat-commit content (the "greet" feature) --
+
+const GREET_SRC =
+  `export function greet(name: string): { greeting: string } {\n  return { greeting: "hello " + name };\n}\n`;
+
+const SERVER_WITH_GREET =
+  `import { greet } from "./greet.ts";\n\nconst srv = Bun.serve({\n  port: Number(process.env.PORT ?? 3000),\n  routes: {\n    "/api/health": () => Response.json({ ok: true }),\n    "/api/greet": {\n      POST: async (r: Request) => {\n        const { name } = (await r.json()) as { name: string };\n        return Response.json(greet(name));\n      },\n    },\n  },\n});\nconsole.log(JSON.stringify({ msg: "listening", port: srv.port }));\n`;
+
+const GREET_TEST =
+  `import { test, expect, beforeAll, afterAll } from "bun:test";\nimport { startServer, type Server } from "./boot.ts";\n\nlet srv: Server;\nbeforeAll(async () => { srv = await startServer(); });\nafterAll(() => srv?.stop());\n\ntest("greet returns hello", async () => {\n  const r = await fetch(srv.baseUrl + "/api/greet", {\n    method: "POST",\n    headers: { "content-type": "application/json" },\n    body: JSON.stringify({ name: "world" }),\n  });\n  const b = (await r.json()) as { greeting: string };\n  expect(b.greeting).toBe("hello world");\n});\n`;
+
+// An API test that already passes at base (asserts health) — used to produce an empty FAIL_TO_PASS.
+const HEALTH2_TEST =
+  `import { test, expect, beforeAll, afterAll } from "bun:test";\nimport { startServer, type Server } from "./boot.ts";\n\nlet srv: Server;\nbeforeAll(async () => { srv = await startServer(); });\nafterAll(() => srv?.stop());\n\ntest("health again", async () => {\n  const r = await fetch(srv.baseUrl + "/api/health");\n  expect(r.status).toBe(200);\n});\n`;
+
+const SPEC_WITH_GREET =
+  "# Mini -- Spec\n\n## Backend\n\n- `GET /api/health` -> `200 {ok: true}`.\n\n## Feature: greet\n\n- `greet(name)` returns `{ greeting: \"hello <name>\" }`.\n";
+
+function gitCommit(dir: string, msg: string): void {
+  execFileSync("git", ["-C", dir, "add", "."]);
+  execFileSync("git", ["-C", dir, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", msg]);
+}
+
+/** Build a mock repo with a base commit and a feature commit, returning the feature SHA.
+ *  Options shape the feature commit so individual warning paths can be exercised:
+ *  - hasManifest=false  -> no extraction.json (best-effort defaults warning)
+ *  - changeSpec=false   -> feature commit does not touch the spec (no-spec-change warning)
+ *  - redGreen=false     -> feature adds an already-passing API test (empty FAIL_TO_PASS warning) */
+function buildFeatRepo(
+  dir: string,
+  opts: { hasManifest?: boolean; changeSpec?: boolean; redGreen?: boolean } = {}
+): string {
+  const { hasManifest = true, changeSpec = true, redGreen = true } = opts;
+  rmSync(dir, { recursive: true, force: true });
+  createMockRepo(dir);
+  if (!hasManifest) rmSync(join(dir, "extraction.json"), { force: true });
+
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  gitCommit(dir, "base: mini");
+  // Install deps so bun test works in the worktree (the mock has no external deps, so this is cheap).
+  execFileSync("bun", ["install"], { cwd: dir, stdio: "ignore" });
+
+  if (changeSpec) writeFileSync(join(dir, "mission-control/product_spec.md"), SPEC_WITH_GREET);
+  if (redGreen) {
+    writeFileSync(join(dir, "src/greet.ts"), GREET_SRC);
+    writeFileSync(join(dir, "src/server.ts"), SERVER_WITH_GREET);
+    writeFileSync(join(dir, "tests/api/greet.api.test.ts"), GREET_TEST);
+  } else {
+    writeFileSync(join(dir, "tests/api/health2.api.test.ts"), HEALTH2_TEST);
+  }
+  gitCommit(dir, "feat: change");
+  return execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+}
+
 const TMP = mkdtempSync(join(tmpdir(), "aaiforge-test-"));
 
 afterAll(() => { rmSync(TMP, { recursive: true, force: true }); });
@@ -126,186 +180,36 @@ describe("create", () => {
   });
 });
 
-// -- verify --
+// -- generate --
 
-describe("verify", () => {
-  test("passes on a conforming repo (the template itself)", () => {
-    const out = run(["verify", join(ROOT, "templates/web-app")]);
-    expect(out).toContain("verify OK");
-  });
-
-  test("fails when extraction.json is missing", () => {
-    const bad = join(TMP, "no-manifest");
-    mkdirSync(bad, { recursive: true });
-    try {
-      expectExitCode(["verify", bad], 1);
-    } finally {
-      rmSync(bad, { recursive: true, force: true });
-    }
-  });
-
-  // Verify detects test files that import from src/.
-  // Note: app.ui.test.ts is allowed to import from src/ because it is a *.ui.test.ts file
-  // (not a *.browser.test.ts file), so it is not extraction-eligible and not scanned.
-  test("fails when a test imports from src/", () => {
-    const repo = join(TMP, "verify-src-import");
-    rmSync(repo, { recursive: true, force: true });
-    mkdirSync(join(repo, "tests/api"), { recursive: true });
-    mkdirSync(join(repo, "tests/ui"), { recursive: true });
-    mkdirSync(join(repo, "tests/unit"), { recursive: true });
-    mkdirSync(join(repo, "src"), { recursive: true });
-    mkdirSync(join(repo, "mission-control"), { recursive: true });
-    writeFileSync(join(repo, "mission-control/product_spec.md"), "# Spec\n");
-    writeFileSync(join(repo, "extraction.json"), JSON.stringify({
-      runtime: "bun", boot_cmd: "bun src/server.ts", health_path: "/api/health",
-      spec_file: "mission-control/product_spec.md",
-      test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
-      install_cmd: "bun install",
-    }));
-    writeFileSync(join(repo, "tests/api/bad.test.ts"),
-      `import { foo } from "../../src/foo.ts";\nimport { test } from "bun:test";\ntest("x", () => {});\n`);
-    try {
-      run(["verify", repo]);
-      throw new Error("should have thrown");
-    } catch (e: unknown) {
-      if (e instanceof Error && "stderr" in e) {
-        const stderr = (e as Error & { stderr: string }).stderr;
-        expect(stderr).toContain("imports from src/");
-      } else {
-        throw e;
-      }
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
-  });
-
-  // Verify detects nondeterministic calls in src/
-  test("fails when src/ contains nondeterministic calls", () => {
-    const repo = join(TMP, "verify-determinism");
-    rmSync(repo, { recursive: true, force: true });
-    mkdirSync(join(repo, "tests/api"), { recursive: true });
-    mkdirSync(join(repo, "tests/ui"), { recursive: true });
-    mkdirSync(join(repo, "tests/unit"), { recursive: true });
-    mkdirSync(join(repo, "src"), { recursive: true });
-    mkdirSync(join(repo, "mission-control"), { recursive: true });
-    writeFileSync(join(repo, "mission-control/product_spec.md"), "# Spec\n");
-    writeFileSync(join(repo, "extraction.json"), JSON.stringify({
-      runtime: "bun", boot_cmd: "bun src/server.ts", health_path: "/api/health",
-      spec_file: "mission-control/product_spec.md",
-      test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
-      install_cmd: "bun install",
-    }));
-    writeFileSync(join(repo, "src/bad.ts"), `export const now = Date.now();\n`);
-    try {
-      run(["verify", repo]);
-      throw new Error("should have thrown");
-    } catch (e: unknown) {
-      if (e instanceof Error && "stderr" in e) {
-        const stderr = (e as Error & { stderr: string }).stderr;
-        expect(stderr).toContain("determinism");
-      } else {
-        throw e;
-      }
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
-  });
-
-  // Verify detects feat commits that change src/ without adding tests
-  test("fails when feat commit touches src/ without test change", () => {
-    const repo = join(TMP, "verify-commit-shape");
-    rmSync(repo, { recursive: true, force: true });
-    mkdirSync(join(repo, "tests/api"), { recursive: true });
-    mkdirSync(join(repo, "tests/ui"), { recursive: true });
-    mkdirSync(join(repo, "tests/unit"), { recursive: true });
-    mkdirSync(join(repo, "src"), { recursive: true });
-    mkdirSync(join(repo, "mission-control"), { recursive: true });
-    writeFileSync(join(repo, "mission-control/product_spec.md"), "# Spec\n");
-    writeFileSync(join(repo, "extraction.json"), JSON.stringify({
-      runtime: "bun", boot_cmd: "bun src/server.ts", health_path: "/api/health",
-      spec_file: "mission-control/product_spec.md",
-      test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
-      install_cmd: "bun install",
-    }));
-    writeFileSync(join(repo, "src/app.ts"), `export const x = 1;\n`);
-    // Initialize git repo with a base commit
-    execFileSync("git", ["init", "-q"], { cwd: repo });
-    execFileSync("git", ["-C", repo, "add", "."]);
-    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=t@t", "commit", "-qm", "base"]);
-    // Now make a feat: commit that only touches src/
-    writeFileSync(join(repo, "src/app.ts"), `export const x = 2;\n`);
-    execFileSync("git", ["-C", repo, "add", "."]);
-    execFileSync("git", ["-C", repo, "-c", "user.name=test", "-c", "user.email=t@t", "commit", "-qm", "feat: change app"]);
-    try {
-      run(["verify", repo]);
-      throw new Error("should have thrown");
-    } catch (e: unknown) {
-      if (e instanceof Error && "stderr" in e) {
-        const stderr = (e as Error & { stderr: string }).stderr;
-        expect(stderr).toContain("commit-shape");
-      } else {
-        throw e;
-      }
-    } finally {
-      rmSync(repo, { recursive: true, force: true });
-    }
-  });
-});
-
-// -- extract --
-
-describe("extract", () => {
-  // Create mini-repo programmatically instead of using a committed git repo fixture
+describe("generate", () => {
+  // Create mini-repo programmatically instead of using a committed git repo fixture.
   const mockRepo = join(TMP, "mini-repo");
   let featSha: string;
   let featShort: string;
   let outDir: string;
 
   beforeAll(() => {
-    rmSync(mockRepo, { recursive: true, force: true });
-    createMockRepo(mockRepo);
-
-    // Initialize git repo and create base commit
-    execFileSync("git", ["init", "-q"], { cwd: mockRepo });
-    execFileSync("git", ["-C", mockRepo, "add", "."]);
-    execFileSync("git", ["-C", mockRepo, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "base: mini"]);
-
-    // Install deps so bun test works in the worktree
-    execFileSync("bun", ["install"], { cwd: mockRepo, stdio: "ignore" });
-
-    // Now add the feat commit: greet feature
-    writeFileSync(join(mockRepo, "mission-control/product_spec.md"),
-      "# Mini -- Spec\n\n## Backend\n\n- `GET /api/health` -> `200 {ok: true}`.\n\n## Feature: greet\n\n- `greet(name)` returns `{ greeting: \"hello <name>\" }`.\n");
-
-    writeFileSync(join(mockRepo, "src/greet.ts"),
-      `export function greet(name: string): { greeting: string } {\n  return { greeting: "hello " + name };\n}\n`);
-
-    writeFileSync(join(mockRepo, "src/server.ts"),
-      `import { greet } from "./greet.ts";\n\nconst srv = Bun.serve({\n  port: Number(process.env.PORT ?? 3000),\n  routes: {\n    "/api/health": () => Response.json({ ok: true }),\n    "/api/greet": {\n      POST: async (r: Request) => {\n        const { name } = (await r.json()) as { name: string };\n        return Response.json(greet(name));\n      },\n    },\n  },\n});\nconsole.log(JSON.stringify({ msg: "listening", port: srv.port }));\n`);
-
-    writeFileSync(join(mockRepo, "tests/api/greet.api.test.ts"),
-      `import { test, expect, beforeAll, afterAll } from "bun:test";\nimport { startServer, type Server } from "./boot.ts";\n\nlet srv: Server;\nbeforeAll(async () => { srv = await startServer(); });\nafterAll(() => srv?.stop());\n\ntest("greet returns hello", async () => {\n  const r = await fetch(srv.baseUrl + "/api/greet", {\n    method: "POST",\n    headers: { "content-type": "application/json" },\n    body: JSON.stringify({ name: "world" }),\n  });\n  const b = (await r.json()) as { greeting: string };\n  expect(b.greeting).toBe("hello world");\n});\n`);
-
-    execFileSync("git", ["-C", mockRepo, "add", "."]);
-    execFileSync("git", ["-C", mockRepo, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "feat: add greet"]);
-
-    featSha = execFileSync("git", ["-C", mockRepo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    featSha = buildFeatRepo(mockRepo);
     featShort = featSha.slice(0, 7);
-    outDir = join(ROOT, "out", `mini-repo-${featShort}`);
+    outDir = join(mockRepo, "out", `mini-repo-${featShort}`);
     rmSync(outDir, { recursive: true, force: true });
+    // Run the default generation once; the read-only assertions below share its output.
+    run(["generate", "--repo", mockRepo, "--commit", featSha]);
   });
 
   afterAll(() => {
-    if (outDir) rmSync(outDir, { recursive: true, force: true });
     rmSync(mockRepo, { recursive: true, force: true });
   });
 
-  test("extracts a SWE-Bench task from a mock-input commit", () => {
-    run(["extract", mockRepo, featSha]);
+  test("generates the full task artifact set", () => {
     expect(existsSync(join(outDir, "tests/config.json"))).toBe(true);
     expect(existsSync(join(outDir, "solution/gold.patch"))).toBe(true);
     expect(existsSync(join(outDir, "environment/Dockerfile"))).toBe(true);
+    expect(existsSync(join(outDir, "environment/spec.patch"))).toBe(true);
     expect(existsSync(join(outDir, "instruction.md"))).toBe(true);
+    expect(existsSync(join(outDir, "task.toml"))).toBe(true);
+    expect(existsSync(join(outDir, "tests/test.patch"))).toBe(true);
   });
 
   test("config.json has correct base_commit and non-empty patches", () => {
@@ -326,22 +230,127 @@ describe("extract", () => {
     expect(cfg.pass_to_pass.some((t: string) => t.toLowerCase().includes("health"))).toBe(true);
   });
 
-  test("exits 1 for non-existent repo path", () => {
-    expectExitCode(["extract", "/tmp/does-not-exist-aaiforge-test", "abc1234"], 1);
+  test("default name drives task.toml name and instance_id", () => {
+    const toml = readFileSync(join(outDir, "task.toml"), "utf8");
+    expect(toml).toContain(`name = "codimango/mini-repo-${featShort}"`);
+    const cfg = JSON.parse(readFileSync(join(outDir, "tests/config.json"), "utf8"));
+    expect(cfg.instance_id).toBe(`aai_mini-repo-${featShort}`);
   });
 
-  test("exits 1 for repo with invalid extraction.json", () => {
-    const bad = join(TMP, "bad-extract-repo");
-    rmSync(bad, { recursive: true, force: true });
-    mkdirSync(bad, { recursive: true });
-    writeFileSync(join(bad, "extraction.json"), "NOT VALID JSON");
-    execFileSync("git", ["init", "-q"], { cwd: bad });
-    execFileSync("git", ["-C", bad, "add", "."]);
-    execFileSync("git", ["-C", bad, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "init"]);
+  test("environment tarball is leak-free (feat commit pruned)", () => {
+    const tball = join(outDir, "environment", "mini-repo.git.tar.zst");
+    expect(existsSync(tball)).toBe(true);
+    const ex = join(TMP, "leak-check");
+    rmSync(ex, { recursive: true, force: true });
+    mkdirSync(ex, { recursive: true });
     try {
-      expectExitCode(["extract", bad, "HEAD"], 1);
+      execFileSync("tar", ["--zstd", "-xf", tball, "-C", ex]);
+      let present = true;
+      try {
+        execFileSync("git", ["-C", join(ex, "mini-repo.git"), "cat-file", "-e", featSha],
+          { stdio: ["ignore", "ignore", "ignore"] });
+      } catch { present = false; }
+      expect(present).toBe(false);
     } finally {
-      rmSync(bad, { recursive: true, force: true });
+      rmSync(ex, { recursive: true, force: true });
     }
+  });
+
+  test("--name drives name, instance_id, and output dir", () => {
+    // Underscore exercises the relaxed charset (default names can carry one from the repo basename).
+    const name = "greet_feature";
+    const customOut = join(mockRepo, "out", name);
+    run(["generate", "--repo", mockRepo, "--commit", featSha, "--name", name]);
+    expect(existsSync(join(customOut, "task.toml"))).toBe(true);
+    const toml = readFileSync(join(customOut, "task.toml"), "utf8");
+    expect(toml).toContain(`name = "codimango/${name}"`);
+    const cfg = JSON.parse(readFileSync(join(customOut, "tests/config.json"), "utf8"));
+    expect(cfg.instance_id).toBe(`aai_${name}`);
+  });
+
+  test("--out writes to the given directory", () => {
+    const customOut = join(TMP, "explicit-out");
+    rmSync(customOut, { recursive: true, force: true });
+    run(["generate", "--repo", mockRepo, "--commit", featSha, "--out", customOut]);
+    expect(existsSync(join(customOut, "tests/config.json"))).toBe(true);
+  });
+
+  test("defaults to cwd and HEAD", () => {
+    const defaultOut = join(mockRepo, "out", `mini-repo-${featShort}`);
+    rmSync(defaultOut, { recursive: true, force: true });
+    run(["generate"], { cwd: mockRepo });
+    expect(existsSync(join(defaultOut, "tests/config.json"))).toBe(true);
+  });
+});
+
+// -- generate: critical errors (exit 1, nothing written) --
+
+describe("generate criticals", () => {
+  test("exits 1 for non-existent repo path", () => {
+    expectExitCode(["generate", "--repo", "/tmp/does-not-exist-aaiforge-test", "--commit", "abc1234"], 1);
+  });
+
+  test("exits 1 for an unresolvable commit", () => {
+    const repo = join(TMP, "gen-bad-commit");
+    buildFeatRepo(repo);
+    expectExitCode(["generate", "--repo", repo, "--commit", "deadbeefdeadbeef"], 1);
+  });
+
+  test("exits 1 for a root commit (no parent), writing nothing", () => {
+    const repo = join(TMP, "gen-root");
+    rmSync(repo, { recursive: true, force: true });
+    createMockRepo(repo);
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    gitCommit(repo, "root: only commit");
+    expectExitCode(["generate", "--repo", repo, "--commit", "HEAD"], 1);
+    expect(existsSync(join(repo, "out"))).toBe(false);
+  });
+
+  test("exits 1 for present-but-malformed extraction.json, writing nothing", () => {
+    const repo = join(TMP, "gen-bad-json");
+    rmSync(repo, { recursive: true, force: true });
+    createMockRepo(repo);
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    gitCommit(repo, "base: mini");
+    writeFileSync(join(repo, "extraction.json"), "NOT VALID JSON");
+    gitCommit(repo, "break: malformed manifest");
+    expectExitCode(["generate", "--repo", repo, "--commit", "HEAD"], 1);
+    // loadManifest throws before any mkdir, so no task directory is written.
+    expect(existsSync(join(repo, "out"))).toBe(false);
+  });
+
+  test("exits 2 on an unknown flag", () => {
+    expectExitCode(["generate", "--bogus"], 2);
+  });
+});
+
+// -- generate: warnings (exit 0, task still produced) --
+
+describe("generate warnings", () => {
+  test("missing extraction.json -> best-effort defaults, task produced", () => {
+    const repo = join(TMP, "gen-no-manifest");
+    const sha = buildFeatRepo(repo, { hasManifest: false });
+    const out = join(repo, "out", `${basename(repo)}-${sha.slice(0, 7)}`);
+    const stdout = run(["generate", "--repo", repo, "--commit", sha]);
+    expect(existsSync(join(out, "task.toml"))).toBe(true);
+    expect(stdout).toContain("no extraction.json found");
+  });
+
+  test("no spec change -> warning, task produced", () => {
+    const repo = join(TMP, "gen-no-spec");
+    const sha = buildFeatRepo(repo, { changeSpec: false });
+    const out = join(repo, "out", `${basename(repo)}-${sha.slice(0, 7)}`);
+    const stdout = run(["generate", "--repo", repo, "--commit", sha]);
+    expect(existsSync(join(out, "task.toml"))).toBe(true);
+    expect(stdout).toContain("does not change the product spec");
+  });
+
+  test("empty FAIL_TO_PASS -> warning, task produced", () => {
+    const repo = join(TMP, "gen-no-red-green");
+    const sha = buildFeatRepo(repo, { redGreen: false });
+    const out = join(repo, "out", `${basename(repo)}-${sha.slice(0, 7)}`);
+    const stdout = run(["generate", "--repo", repo, "--commit", sha]);
+    expect(existsSync(join(out, "task.toml"))).toBe(true);
+    expect(stdout).toContain("no reward signal");
   });
 });

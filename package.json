@@ -9,8 +9,7 @@
   },
   "scripts": {
     "create": "bun cli/aaiforge.ts create",
-    "extract": "bun cli/aaiforge.ts extract",
-    "verify": "bun cli/aaiforge.ts verify",
+    "generate": "bun cli/aaiforge.ts generate",
     "test": "bun test ./tests/unit.test.ts ./tests/aaiforge.test.ts"
   },
   "devDependencies": {

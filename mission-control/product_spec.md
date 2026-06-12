@@ -1,7 +1,7 @@
 # aaiforge — Product Spec
 
-The single source of truth for what aaiforge is and how it behaves. This spec describes the
-**current implementation**; deliberate changes land here *before* the code changes.
+The single source of truth for what aaiforge is and how it behaves. The spec leads: deliberate
+changes land here *before* the code changes, and the code is kept in step with it.
 
 ## 1. Purpose
 
@@ -14,7 +14,7 @@ command-line tool for engineers who want their everyday product work to double a
 - **Product repo** — a convention-following app that aaiforge scaffolds and you build in.
 - **Task** — the generated SWE-Bench-Licensed benchmark artifact (a directory).
 - **Manifest** — `extraction.json` at the root of a product repo. Declares the boot command, the
-  health-check path, the spec file, the test tiers, and the install command that the extractor reads.
+  health-check path, the spec file, the test tiers, and the install command that task generation reads.
 - **Spec-driven commit** — a commit that updates the product spec in the same change as the code.
 
 ## 3. Capabilities
@@ -52,16 +52,27 @@ in spec-first. Every file is useful — there is no demo feature to delete.
     unit/ (.gitkeep placeholder)                       unit tier — repo-local (never graded)
 ```
 
-### 3.2 Extract a benchmark task from a commit
+### 3.2 Generate a benchmark task from a commit
 Turns a single spec-driven commit into a complete SWE-Bench-Licensed task.
 
-**Input:** a product repo, and a commit in it. The repo must have a valid manifest.
+**Input:** a product repo and a commit in it (defaulting to the current repo and its latest commit),
+and an optional task name (defaulting to the repo name plus the commit's short SHA).
 
 **Steps:**
-1. Read the manifest as of that commit.
-2. Diff the commit against its parent and classify each changed file (spec / implementation / tests).
-3. Determine which API tests go from failing to passing at the parent state, and which stay passing.
-4. Write the task directory.
+1. Read the manifest at the commit, or fall back to the conventional defaults if it is absent,
+   taking the spec file path and the graded (API) test tier from it.
+2. Diff the commit against its parent and classify every changed file by role: the product spec,
+   implementation code, the API (graded) tests, or repo-local files (unit/UI tiers and config)
+   that are ignored.
+3. Derive the grading lists by running the API tests against the parent state with the commit's
+   test changes applied: tests that go from failing to passing become FAIL_TO_PASS; tests that are
+   already passing become PASS_TO_PASS.
+4. Map each role to its task artifact: the spec change to `environment/spec.patch` (applied at
+   environment setup) and the source of `instruction.md`; the implementation change to the hidden
+   `solution/gold.patch`; the API test change to the held-out verifier (`tests/test.patch` plus the
+   injected test files); and the repo at the parent commit to a solution-free environment snapshot.
+5. Write the full task directory: the artifacts above plus the Dockerfile, the grading scripts,
+   `tests/config.json` (base commit, patches, grading lists, task identity), and `task.toml`.
 
 **Output:** a task directory containing exactly:
 ```
@@ -82,7 +93,8 @@ Turns a single spec-driven commit into a complete SWE-Bench-Licensed task.
   task.toml                task metadata (resources, timeouts)
 ```
 The generated `Dockerfile`, `solve.sh`, and `test.sh` carry a benchmark canary marker, so the task
-is detectable if it ever leaks into a training corpus.
+is detectable if it ever leaks into a training corpus. The task name from the input is used for the
+`task.toml` name, the `instance_id`, and the default output directory.
 
 **Key properties:**
 - **Deterministic** — the same inputs produce the same task; no LLM is involved.
@@ -90,24 +102,9 @@ is detectable if it ever leaks into a training corpus.
 - **Graded by the black-box surface** — only the API tests act as the verifier; UI and unit tests
   stay repo-local and are never graded.
 
-It fails, with a clear message, if the repo has no valid manifest or the commit produces no test
-that goes from failing to passing.
-
-### 3.3 Check a repo follows extraction conventions
-Reports whether a product repo is shaped so its commits can be extracted into tasks.
-
-**Input:** a product repo.
-
-**Steps:**
-1. Load and validate the manifest.
-2. Run each convention check.
-3. Report a pass, or the list of specific violations.
-
-**Output:** a pass result, or a list of violations. Checks performed:
-- the manifest is valid (required fields present, declared paths exist);
-- the graded (API) tests do not import implementation internals;
-- implementation code avoids nondeterministic calls (clock, randomness, etc.);
-- a feature/fix commit also changes an API test.
+Not every commit yields a usable task. The command distinguishes critical errors (nothing is
+written) from warnings (the task is still produced), and prints a status report; the specific
+conditions and the report are described with the generate flow in §4.2.
 
 ## 4. User flows (the CLI)
 
@@ -124,29 +121,43 @@ contract.
 - **Corner cases:** if the target already exists it fails rather than overwrite; missing or invalid
   arguments print usage.
 
-### 4.2 Extract a task from a commit
-**`aaiforge extract <repo> <commit>`** — extract a task (§3.2) from `<commit>` in `<repo>`.
-- `<repo>` (required): path to the product repo.
-- `<commit>` (required): the commit to turn into a task.
-- **You then:** see where the task was written and how many tests go failing→passing versus
-  stay-passing.
-- **Corner cases:** a non-existent repo path, an invalid manifest, or a commit with no
-  failing→passing test fails with a message.
+### 4.2 Generate a task from a commit
+**`aaiforge generate [--name <name>] [--repo <path>] [--commit <ref>] [--out <dir>]`** generates a
+task (§3.2). The common case is running it inside your product repo with no arguments.
+- `--name <name>` (optional): the task name; defaults to `<repo-basename>-<short-sha>`. It sets the
+  task's name in `task.toml`, its `instance_id`, and the default output directory.
+- `--repo <path>` (optional): the product repo; defaults to the current directory.
+- `--commit <ref>` (optional): the commit to turn into a task; defaults to the latest commit (`HEAD`).
+- `--out <dir>` (optional): where to write the task; defaults to `<repo>/out/<name>`.
 
-### 4.3 Check a repo is extractable
-**`aaiforge verify [repo]`** — run the convention checks (§3.3).
-- `[repo]` (optional): the repo to check; defaults to the current directory.
-- **Corner cases:** a missing or invalid manifest, or any convention violation, is reported and the
-  command fails.
+On a completed run it prints a **status report**: where the task was written, whether the spec and
+code changed, how many API tests changed, the FAIL_TO_PASS / PASS_TO_PASS counts, and any warnings.
+You then validate or submit the task with the official benchmarking tools.
+
+**Critical errors** (abort, write no task, exit non-zero):
+- the repo path does not exist;
+- the path is not a git repository, or the commit cannot be resolved;
+- the commit has no parent commit (nothing to diff against);
+- `extraction.json` is present but is not valid JSON.
+
+**Warnings** (the task is still produced and the command exits 0; each one is reported):
+- no `extraction.json` was found, so the conventional defaults were assumed;
+- the manifest is missing fields, or declares a path that does not exist;
+- the commit does not change the product spec (so `instruction.md` may be misleading);
+- the commit has no implementation change (the gold patch is empty);
+- the commit changes no API tests (no held-out verifier was added);
+- no API test goes from failing to passing (the task has no reward signal and is not gradeable
+  as-is).
 
 ## 5. Exit codes
 
-- `0` — success.
-- `1` — runtime error (extraction failed, a check found violations, or the create target exists).
-- `2` — usage error (bad or missing arguments).
+- `0`: success; the task was generated (warnings, if any, are reported).
+- `1`: critical error (generation could not run, or the create target already exists).
+- `2`: usage error (bad or missing arguments).
 
 ## 6. Out of scope
 
-Task *quality* validation — whether a task passes an oracle run, and how hard it is for models — is
-done with the official benchmarking tools, not aaiforge. App kinds beyond `web-app` and other
-future directions live in [`roadmap.md`](./roadmap.md).
+Task *quality* validation (whether a task passes an oracle run, and how hard it is for models) is
+done with the official benchmarking tools, not aaiforge. Checking that a repo follows the
+extraction conventions, app kinds beyond `web-app`, and other future directions live in
+[`roadmap.md`](./roadmap.md).

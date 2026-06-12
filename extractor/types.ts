@@ -23,6 +23,14 @@ export interface ExtractResult {
   FAIL_TO_PASS: string[];
   PASS_TO_PASS: string[];
   outDir: string;
+  /** Non-fatal issues surfaced during extraction; the task was still produced. */
+  warnings: string[];
+  /** Whether the commit changed the product spec. */
+  specChanged: boolean;
+  /** Whether the commit changed implementation code (the gold patch is non-empty). */
+  codeChanged: boolean;
+  /** Number of API (graded) test files the commit changed. */
+  apiTestsChanged: number;
 }
 
 /** Options for emitArtifacts(). */
@@ -30,6 +38,7 @@ export interface EmitArtifactsOptions {
   outDir: string;
   repo: {
     repoName: string;
+    taskName: string;
     repoPath: string;
     base: string;
     commit: string;

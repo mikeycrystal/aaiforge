@@ -117,9 +117,13 @@ See [`mission-control/testing-guidelines.md`](./mission-control/testing-guidelin
 
 ## Extraction conventions
 
-This repo is structured so that each spec-driven commit can be automatically extracted into a
-SWE-Bench task by `aaiforge extract`. To keep extraction working:
+This repo is structured so that each spec-driven commit can be turned into a SWE-Bench task by
+`aaiforge generate`. To keep generation working:
 
+- **One commit per change:** commit the spec change and the code that satisfies it **together in a
+  single commit**. `aaiforge generate` turns one commit into one task by diffing it against its
+  parent — so the spec edit and its implementation must travel in the same commit, or neither half
+  is captured correctly.
 - **`extraction.json`** declares the boot command, spec file path, and test tier directories.
   Keep it in sync if you move or rename any of these.
 - **Test tiers:** API tests (`tests/api/`) are the only extraction-eligible tier -- they must be
@@ -131,6 +135,5 @@ SWE-Bench task by `aaiforge extract`. To keep extraction working:
   respond. All API tests use it via `startServer()`.
 - **Determinism:** implementation code in `src/` must not use `Date.now()`, `Math.random()`,
   `crypto.randomUUID()`, `performance.now()`, or similar nondeterministic calls.
-- Run `aaiforge verify` to check all of the above before extracting.
-- **`verify:repo`** (the npm script) runs `bun test` -- it checks that tests pass. It is
-  separate from `aaiforge verify`, which is a structural check for extraction conventions.
+- These conventions are not machine-checked — follow them by hand before committing.
+- **`verify:repo`** (the npm script) runs `bun test` to confirm all tiers pass before you commit.

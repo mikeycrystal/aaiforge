@@ -82,14 +82,14 @@ exit 0
 }
 
 function emitConfigJson(
-  outDir: string, repoName: string, base: string, commit: string,
+  outDir: string, repoName: string, taskName: string, base: string, commit: string,
   goldPatch: string, testPatch: string,
   apiDir: string,
   FAIL_TO_PASS: string[], PASS_TO_PASS: string[]
 ): void {
   writeArtifact(outDir, "tests/config.json", JSON.stringify({
     repo: `local/${repoName}`,
-    instance_id: `aai_${repoName}_${base.slice(0, 7)}_${commit.slice(0, 7)}`,
+    instance_id: `aai_${taskName}`,
     base_commit: base, patch: goldPatch, test_patch: testPatch,
     fail_to_pass: FAIL_TO_PASS, pass_to_pass: PASS_TO_PASS,
     selected_test_files_to_run: [apiDir],
@@ -106,16 +106,17 @@ function getRepoAuthor(repoPath: string): string {
   }
 }
 
-function emitTaskToml(outDir: string, repoName: string, commit: string, repoPath: string): void {
-  // Validate repoName is alphanumeric/hyphen only to keep TOML output safe.
-  if (!/^[a-zA-Z0-9-]+$/.test(repoName)) {
-    throw new Error(`repo name "${repoName}" contains invalid characters (must be alphanumeric or hyphen)`);
+function emitTaskToml(outDir: string, repoName: string, taskName: string, commit: string, repoPath: string): void {
+  // Validate taskName is alphanumeric/hyphen/underscore only to keep TOML output safe.
+  // Underscore is allowed because the default name can carry one from the repo basename.
+  if (!/^[a-zA-Z0-9_-]+$/.test(taskName)) {
+    throw new Error(`task name "${taskName}" contains invalid characters (must be alphanumeric, hyphen, or underscore)`);
   }
   const author = getRepoAuthor(repoPath);
   // difficulty is hardcoded to "medium" — cannot be auto-detected from a diff.
   writeArtifact(outDir, "task.toml", `schema_version = "1.1"
 [task]
-name = "codimango/${repoName}-${commit.slice(0, 7)}"
+name = "codimango/${taskName}"
 description = "Auto-extracted from ${repoName}@${commit.slice(0, 7)} (spec-driven, black-box verifier)."
 authors = [{name = "${author}"}]
 keywords = ["typescript", "bun", "fullstack", "swe-bench-licensed", "auto-extracted"]
@@ -147,7 +148,7 @@ mcp_servers = []
 export function emitArtifacts(opts: EmitArtifactsOptions): void {
   const {
     outDir,
-    repo: { repoName, repoPath, base, commit, gitShow },
+    repo: { repoName, taskName, repoPath, base, commit, gitShow },
     patches: { specPatch, goldPatch, testPatch },
     tests: { apiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
     config: { specFile, installCmd },
@@ -173,6 +174,6 @@ export function emitArtifacts(opts: EmitArtifactsOptions): void {
   emitSolveScript(outDir);
   emitGrader(outDir);
   emitTestScript(outDir, apiDir);
-  emitConfigJson(outDir, repoName, base, commit, goldPatch, testPatch, apiDir, FAIL_TO_PASS, PASS_TO_PASS);
-  emitTaskToml(outDir, repoName, commit, repoPath);
+  emitConfigJson(outDir, repoName, taskName, base, commit, goldPatch, testPatch, apiDir, FAIL_TO_PASS, PASS_TO_PASS);
+  emitTaskToml(outDir, repoName, taskName, commit, repoPath);
 }
