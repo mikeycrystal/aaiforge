@@ -19,6 +19,80 @@ review tests.
 - The spec owns *what* the product does and the *why* behind decisions. Implementation specifics live in
   code; reference them from the spec only when the wire shape or user-visible contract depends on them.
 
+### Product spec authoring
+
+`mission-control/product_spec.md` is the single source of truth for product behavior, written from a user's perspective. Use this structure:
+
+**1. Purpose**
+What the product is, who it's for, in 1-3 sentences. No implementation details.
+
+**2. Glossary**
+Product terms with user-facing definitions only. No types, no JSON field names, no code identifiers.
+
+**3. Capabilities**
+What the product can do — backend functionality described in product language, not API docs.
+- Each capability: what input it takes (user-facing constraints with rationale), what processing happens (described in natural language, not formulas), what output the user gets (meaning, not wire format)
+- Name heuristics/algorithms and what they measure, not their coefficients or exact formulas — those live in code
+- No endpoint paths, HTTP methods, JSON schemas, status codes, or framework names
+- Example: "The app can report that it is running" — not `GET /api/health → 200 {ok: true}`
+
+**4. User Flows**
+How users accomplish goals — user stories, not UI wireframes.
+- Each flow: user goal, steps in plain language, expected outcome, corner cases
+- Describe what the user sees and does, not widget names, CSS classes, `data-testid`, or component hierarchy
+- Flows reference capabilities by name (e.g. "the status comes from the Health capability, §3.1"), never redefine their I/O
+- Corner cases that are user-visible belong here (empty input, invalid input, etc.) with what the user experiences
+
+**Section boundaries & overlap rules:**
+- **Capability vs Flow:** Capability = "what the backend can do, independent of how the user got there." Flow = "what a human does to trigger that capability and what they see." Flow references capability, never redefines it.
+- **Spec vs Code:** Spec owns *what* and *why*. Code owns *how*, endpoint names, JSON shapes, component names, CSS, test IDs. Never duplicate API schemas, route paths, or UI implementation details in the spec. The machine-readable contract lives in `tests/api/` — the spec does not copy it.
+- **Flow vs UI implementation:** Flows are user stories, not wireframes. No widget names, `data-testid`, or DOM structure. Describe user intent and observable outcomes.
+- **Capability vs Algorithm detail:** Name the signal/heuristic and what it measures in natural language. Exact formulas, weights, thresholds, and tuning parameters live in code.
+- **Overlap resolution — single source of truth:** If a fact appears in two sections, one must be normative and the other must reference it. Labels, value ranges, input limits — defined once in Capabilities, referenced (not redefined) in Flows. If changing a value requires editing two sections, the spec structure is wrong.
+- **When adding a new input type** alongside an existing one: add/update the Capability input contract, add a new User Flow that references the same output contract. Output shape should stay stable across input types where possible.
+
+**Style:**
+- Write from the user's perspective. A non-engineer reading the spec should understand what the product does.
+- Natural language, not API docs, not UI mockups.
+- Be specific about user-visible behavior: exact labels, value ranges, input limits with rationale, error messages the user sees.
+- Be deliberately vague about implementation: no endpoint names, no JSON, no framework choices, no component names.
+- Corner cases must state what the user experiences, not what HTTP status is returned.
+
+### Product spec self-check checklist
+
+After any significant change to `mission-control/product_spec.md`, verify:
+
+**Structure:**
+- [ ] Spec has Purpose, Glossary, Capabilities, User Flows, Out of Scope — in that order
+- [ ] Every user-facing capability is described in §Capabilities before any flow references it
+- [ ] Every flow in §User Flows references a capability by section number, does not redefine its I/O
+
+**Content boundaries:**
+- [ ] No endpoint paths, HTTP methods, or API route names in the spec
+- [ ] No JSON schemas, TypeScript types, or field names from code
+- [ ] No React component names, CSS classes, `data-testid` attributes, or DOM structure
+- [ ] No framework/library names (Elysia, React, Bun, etc.) unless user-visible
+- [ ] Algorithm descriptions are in natural language — exact formulas/weights/thresholds live in code, not the spec
+- [ ] UI flows describe user goals and observable outcomes, not widget-level interactions
+
+**Single source of truth:**
+- [ ] Labels, value ranges, input limits — defined exactly once (in Capabilities), referenced elsewhere
+- [ ] Changing a product value (e.g., a label, range, or input limit) would require editing only one section
+- [ ] No copy-pasted I/O definitions between Capabilities and Flows — flows reference, don't redefine
+
+**Completeness:**
+- [ ] Every capability lists, where applicable: input constraints with user-facing rationale, processing at product level, output with meaning
+- [ ] Every flow lists: user goal, steps, expected outcome, corner cases with user-visible behavior
+- [ ] All corner cases state what the user experiences, not HTTP status codes
+- [ ] Glossary defines every product-specific term used in Capabilities and Flows
+
+**Consistency with implementation:**
+- [ ] Spec behavior matches current code in `src/` — if not, the gap is flagged as an open question, not silently resolved
+- [ ] No spec feature describes behavior that isn't implemented (unless clearly marked as target/future with version)
+- [ ] API tests in `tests/api/` cover the capabilities described in the spec (behavioral equivalence, not schema duplication)
+
+If any checkbox fails, fix the spec structure before implementing code changes.
+
 **Working with the roadmap:**
 - When the user parks an idea ("we may want X later", "park this"), capture it in `roadmap.md` along with
   the **context of the discussion** (why it came up, what the trade-off was). Don't write a one-line title
