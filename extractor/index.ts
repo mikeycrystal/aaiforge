@@ -2,8 +2,8 @@
 // Exported as functions for direct import by the CLI (no subprocess indirection).
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, cpSync, rmSync, existsSync, mkdtempSync } from "node:fs";
-import { join, basename } from "node:path";
+import { mkdirSync, cpSync, rmSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { join, basename, dirname } from "node:path";
 import { tmpdir } from "node:os";
 
 import { parseBunTestOutput, classifyFiles } from "./parsers.ts";
@@ -19,6 +19,25 @@ export type { ExtractionManifest, ExtractResult } from "./types.ts";
 function git(repo: string, ...args: string[]): string {
   // 64 MB maxBuffer: git diff/show output can be large for repos with binary assets.
   return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+}
+
+/** Render the product-spec change as a readable, section-anchored diff for instruction.md.
+ *  Uses git's markdown diff driver (so each hunk header names the enclosing `##`/`###` section) and
+ *  whole-section context (-W), so the embedded diff carries enough of the change for a competent
+ *  engineer to implement it. Mechanical (no LLM). For a non-Markdown spec file the driver simply
+ *  has no effect and a plain section-context diff is produced. Returns "" when nothing changed. */
+function formatSpecDiff(repo: string, base: string, commit: string, specFile: string): string {
+  // The markdown driver is selected by a gitattribute; supply it via a throwaway attributes file so
+  // the repo is never modified.
+  const attrDir = mkdtempSync(join(tmpdir(), "aaiforge-attr-"));
+  const attrFile = join(attrDir, "attributes");
+  writeFileSync(attrFile, "*.md diff=markdown\n");
+  try {
+    return git(repo, "-c", `core.attributesfile=${attrFile}`,
+      "diff", "--diff-algorithm=histogram", "-W", base, commit, "--", specFile);
+  } finally {
+    rmSync(dirname(attrFile), { recursive: true, force: true });
+  }
 }
 
 /** Does `path` (file or directory) exist in the tree of `commit`? */
@@ -150,12 +169,14 @@ export function extract(repo: string, commit: string, outDir: string, taskName: 
   const { apiDir, srcPaths, changedTests } = classifyFiles(nameStatus, cfg);
 
   const diff = (...paths: string[]) => git(repo, "diff", base, commit, "--", ...paths);
-  const specPatch = diff(specFile);
+  // The spec change is embedded in instruction.md as a readable, section-anchored diff (not applied
+  // via a spec.patch); see formatSpecDiff.
+  const specDiff = formatSpecDiff(repo, base, commit, specFile);
   const goldPatch = srcPaths.length ? diff(...srcPaths) : "";
   // Only the API tier is graded, so the held-out test patch covers the API tier alone.
   const testPatch = diff(apiDir);
 
-  const specChanged = specPatch.trim() !== "";
+  const specChanged = specDiff.trim() !== "";
   const codeChanged = goldPatch.trim() !== "";
   const apiTestsChanged = changedTests.length;
   if (!specChanged) warnings.push("commit does not change the product spec (instruction.md may be misleading)");
@@ -175,7 +196,7 @@ export function extract(repo: string, commit: string, outDir: string, taskName: 
   emitArtifacts({
     outDir,
     repo: { repoName, taskName, repoPath: repo, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },
-    patches: { specPatch, goldPatch, testPatch },
+    patches: { specDiff, goldPatch, testPatch },
     tests: { apiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
     config: { specFile, installCmd: cfg.install_cmd },
   });

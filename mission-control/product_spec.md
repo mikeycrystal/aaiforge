@@ -71,11 +71,13 @@ task; and an optional task name (defaulting to the repo name plus the commit's s
 3. Derive the grading lists by running the API tests against the base state with the commit's
    test changes applied: tests that go from failing to passing become FAIL_TO_PASS; tests that are
    already passing become PASS_TO_PASS.
-4. Map each role to its task artifact: the spec change to `environment/spec.patch` (applied at
-   environment setup) and the source of `instruction.md`; the implementation change to the hidden
-   `solution/gold.patch`; the API test change to the held-out verifier (`tests/test.patch` plus the
-   injected test files); and the repo at the base commit to a solution-free environment snapshot.
-5. Write the full task directory: the artifacts above plus the Dockerfile, the grading scripts,
+4. Map each role to its task artifact: the spec change to a **readable, section-anchored diff
+   embedded in `instruction.md`** — carrying enough of the product-spec change for a competent
+   engineer to implement it; the implementation change to the hidden `solution/gold.patch`; the API
+   test change to the held-out verifier (`tests/test.patch` plus the injected test files); and the
+   repo at the base commit to a solution-free environment snapshot left at the base state.
+5. Write the full task directory: the artifacts above plus the Dockerfile (which builds the solver
+   environment at the base commit, with no spec patch to apply), the grading scripts,
    `tests/config.json` (base commit, patches, grading lists, task identity), and `task.toml`.
 
 **Output:** a task directory containing exactly:
@@ -83,9 +85,9 @@ task; and an optional task name (defaulting to the repo name plus the commit's s
 <task>/
   environment/
     <repo>.git.tar.zst     the repo at the base state, solution-free
-    Dockerfile             builds the solver environment and applies the spec change at setup
-    spec.patch             the spec change applied during setup
-  instruction.md           what the solver must accomplish
+    Dockerfile             builds the solver environment at the base commit
+  instruction.md           what the solver must accomplish, including the product-spec
+                           change as a readable, section-anchored embedded diff
   solution/
     gold.patch             the hidden reference solution
     solve.sh               applies the gold patch
@@ -101,7 +103,8 @@ is detectable if it ever leaks into a training corpus. The task name from the in
 `task.toml` name, the `instance_id`, and the default output directory.
 
 **Key properties:**
-- **Deterministic** — the same inputs produce the same task; no LLM is involved.
+- **Deterministic** — the same inputs produce the same task; the spec change is embedded
+  mechanically as a git diff, so no LLM is involved.
 - **Leak-free** — the reference solution is not present in the environment the solver sees.
 - **Graded by the black-box surface** — only the API tests act as the verifier; UI and unit tests
   stay repo-local and are never graded.
@@ -152,7 +155,8 @@ You then validate or submit the task with the official benchmarking tools.
 **Warnings** (the task is still produced and the command exits 0; each one is reported):
 - no `extraction.json` was found, so the conventional defaults were assumed;
 - the manifest is missing fields, or declares a path that does not exist;
-- the commit does not change the product spec (so `instruction.md` may be misleading);
+- the commit does not change the product spec (so `instruction.md` has no spec diff to show and may
+  be misleading);
 - the commit has no implementation change (the gold patch is empty);
 - the commit changes no API tests (no held-out verifier was added);
 - no API test goes from failing to passing (the task has no reward signal and is not gradeable

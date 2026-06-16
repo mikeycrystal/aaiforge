@@ -206,10 +206,20 @@ describe("generate", () => {
     expect(existsSync(join(outDir, "tests/config.json"))).toBe(true);
     expect(existsSync(join(outDir, "solution/gold.patch"))).toBe(true);
     expect(existsSync(join(outDir, "environment/Dockerfile"))).toBe(true);
-    expect(existsSync(join(outDir, "environment/spec.patch"))).toBe(true);
+    // The spec change is embedded in instruction.md, not shipped as environment/spec.patch.
+    expect(existsSync(join(outDir, "environment/spec.patch"))).toBe(false);
     expect(existsSync(join(outDir, "instruction.md"))).toBe(true);
     expect(existsSync(join(outDir, "task.toml"))).toBe(true);
     expect(existsSync(join(outDir, "tests/test.patch"))).toBe(true);
+  });
+
+  test("instruction.md embeds the spec change as a diff; Dockerfile does not apply a spec patch", () => {
+    const instr = readFileSync(join(outDir, "instruction.md"), "utf8");
+    expect(instr).toContain("## Spec change:");
+    expect(instr).toContain("```diff");
+    const dockerfile = readFileSync(join(outDir, "environment/Dockerfile"), "utf8");
+    expect(dockerfile).not.toContain("spec.patch");
+    expect(dockerfile).not.toContain("git apply");
   });
 
   test("config.json has correct base_commit and non-empty patches", () => {

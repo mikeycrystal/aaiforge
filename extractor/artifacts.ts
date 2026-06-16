@@ -26,24 +26,27 @@ FROM oven/bun:1
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends git zstd ca-certificates patch && rm -rf /var/lib/apt/lists/*
 COPY ${repoName}.git.tar.zst /tmp/r.tar.zst
-COPY spec.patch /tmp/spec.patch
 RUN git config --global --add safe.directory '*' && git config --global user.email t@t && git config --global user.name t \\
  && tar --zstd -xf /tmp/r.tar.zst -C /tmp/ && git clone /tmp/${repoName}.git /app && cd /app && git checkout ${base} \\
- && git apply /tmp/spec.patch && git commit -aqm "spec (task setup)" && rm -rf /tmp/r.tar.zst /tmp/${repoName}.git /tmp/spec.patch
+ && rm -rf /tmp/r.tar.zst /tmp/${repoName}.git
 RUN ${installCmd}
 RUN mkdir -p /logs/verifier
 `);
 }
 
-function emitInstruction(outDir: string, specFile: string): void {
-  // Minimal, human-authored surface. The spec change is applied in the environment, so the agent
-  // reads the spec itself rather than relying on a lossy auto-generated diff summary. Engineers
-  // append task-specific notes below this in the emitted instruction.md.
+function emitInstruction(outDir: string, specFile: string, specDiff: string): void {
+  // The product-spec change is embedded as a readable, section-anchored diff (mechanical git output:
+  // markdown driver + whole-section context). Engineers append task-specific notes and the
+  // response/wire contract below this in the emitted instruction.md.
   writeArtifact(outDir, "instruction.md", `# Implement the updated product spec
 
-The product spec at \`${specFile}\` was updated to specify new behavior. Read the spec and update
-the code so the app conforms to it while keeping existing behavior intact. Do **not** modify the
-tests or the spec.
+The product spec is being updated as shown in the diff below. Update the code so the app conforms to
+the new spec, keeping existing behavior intact. Do not modify the tests. In the diff, \`+\` lines are
+the new spec and \`-\` lines are removed behavior.
+
+## Spec change: ${specFile}
+\`\`\`diff
+${specDiff}\`\`\`
 `);
 }
 
@@ -149,7 +152,7 @@ export function emitArtifacts(opts: EmitArtifactsOptions): void {
   const {
     outDir,
     repo: { repoName, taskName, repoPath, base, commit, gitShow },
-    patches: { specPatch, goldPatch, testPatch },
+    patches: { specDiff, goldPatch, testPatch },
     tests: { apiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
     config: { specFile, installCmd },
   } = opts;
@@ -158,7 +161,6 @@ export function emitArtifacts(opts: EmitArtifactsOptions): void {
   mkdirSync(join(outDir, "tests", "inject"), { recursive: true });
   mkdirSync(join(outDir, "solution"), { recursive: true });
 
-  writeArtifact(outDir, "environment/spec.patch", specPatch);
   writeArtifact(outDir, "solution/gold.patch", goldPatch);
   writeArtifact(outDir, "tests/test.patch", testPatch);
 
@@ -170,7 +172,7 @@ export function emitArtifacts(opts: EmitArtifactsOptions): void {
 
 
   emitDockerfile(outDir, repoName, base, installCmd);
-  emitInstruction(outDir, specFile);
+  emitInstruction(outDir, specFile, specDiff);
   emitSolveScript(outDir);
   emitGrader(outDir);
   emitTestScript(outDir, apiDir);

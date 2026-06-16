@@ -45,7 +45,8 @@ export interface EmitArtifactsOptions {
     gitShow: (ref: string) => string;
   };
   patches: {
-    specPatch: string;
+    /** The product-spec change rendered as a readable, section-anchored diff for instruction.md. */
+    specDiff: string;
     goldPatch: string;
     testPatch: string;
   };
