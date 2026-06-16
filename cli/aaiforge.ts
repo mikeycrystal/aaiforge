@@ -18,8 +18,8 @@ const USAGE = `aaiforge — scaffold product repos and generate SWE-Bench tasks 
 
 Usage:
   aaiforge create web-app <name> [dest]                          Scaffold a new product repo.
-  aaiforge generate [--name <name>] [--repo <path>]              Generate a SWE-Bench task from a commit.
-                    [--commit <ref>] [--out <dir>]
+  aaiforge generate [--name <name>] [--repo <path>]              Generate a SWE-Bench task from a commit or range.
+                    [--commit <ref>] [--base <ref>] [--out <dir>]
 
 Exit codes: 0=success, 1=runtime error, 2=usage error.
 `;
@@ -53,7 +53,7 @@ function doCreate() {
 /** Generate a SWE-Bench task from a commit in a product repo.
  *  Critical checks run first (exit 1, nothing written); warnings still produce the task (exit 0). */
 function doGenerate() {
-  let values: { name?: string; repo?: string; commit?: string; out?: string };
+  let values: { name?: string; repo?: string; commit?: string; base?: string; out?: string };
   try {
     ({ values } = parseArgs({
       args: rest,
@@ -61,6 +61,7 @@ function doGenerate() {
         name: { type: "string" },
         repo: { type: "string" },
         commit: { type: "string" },
+        base: { type: "string" },
         out: { type: "string" },
       },
       allowPositionals: false,
@@ -84,12 +85,33 @@ function doGenerate() {
     process.exit(1);
   }
 
-  // (3) commit must have a parent to diff against.
-  try {
-    execFileSync("git", ["-C", repo, "rev-parse", `${sha}^`], { encoding: "utf8", stdio: ["ignore", "ignore", "ignore"] });
-  } catch {
-    console.error(`commit ${sha.slice(0, 7)} has no parent commit (nothing to diff against)`);
-    process.exit(1);
+  // (3) base to diff from: explicit --base, or default to the commit's parent.
+  let base: string | undefined;
+  if (values.base !== undefined) {
+    try {
+      base = execFileSync("git", ["-C", repo, "rev-parse", values.base], { encoding: "utf8" }).trim();
+    } catch {
+      console.error(`cannot resolve base "${values.base}" in ${repo} (bad ref)`);
+      process.exit(1);
+    }
+    if (base === sha) {
+      console.error(`base ${base.slice(0, 7)} equals commit ${sha.slice(0, 7)} (nothing to diff against)`);
+      process.exit(1);
+    }
+    // base must be a proper ancestor of the commit (commit reachable from base).
+    try {
+      execFileSync("git", ["-C", repo, "merge-base", "--is-ancestor", base, sha], { stdio: ["ignore", "ignore", "ignore"] });
+    } catch {
+      console.error(`base ${base.slice(0, 7)} is not an ancestor of commit ${sha.slice(0, 7)} (nothing linear to diff)`);
+      process.exit(1);
+    }
+  } else {
+    try {
+      execFileSync("git", ["-C", repo, "rev-parse", `${sha}^`], { encoding: "utf8", stdio: ["ignore", "ignore", "ignore"] });
+    } catch {
+      console.error(`commit ${sha.slice(0, 7)} has no parent commit (nothing to diff against); pass --base to diff from an earlier commit`);
+      process.exit(1);
+    }
   }
 
   // (4) task name: explicit or derived; validate charset.
@@ -104,7 +126,7 @@ function doGenerate() {
 
   // (6) generate; a thrown error (e.g. malformed manifest) is critical -> exit 1, nothing usable written.
   try {
-    const result = extract(repo, sha, out, name);
+    const result = extract(repo, sha, out, name, base);
     console.log(`task -> ${out}`);
     console.log(`spec changed:     ${result.specChanged ? "yes" : "no"}`);
     console.log(`code changed:     ${result.codeChanged ? "yes" : "no"}`);

@@ -324,6 +324,72 @@ describe("generate criticals", () => {
   });
 });
 
+// -- generate: --base (fold consecutive commits into one task) --
+
+describe("generate ranges (--base)", () => {
+  // base -> feat1 (greet feature, red->green) -> feat2 (spec-only tweak)
+  const repo = join(TMP, "gen-range");
+  let baseSha: string;
+  let feat1: string;
+  let feat2: string;
+
+  beforeAll(() => {
+    feat1 = buildFeatRepo(repo); // base + greet feature; feat1 is the greet commit
+    baseSha = execFileSync("git", ["-C", repo, "rev-parse", `${feat1}^`], { encoding: "utf8" }).trim();
+    writeFileSync(join(repo, "mission-control/product_spec.md"), SPEC_WITH_GREET + "\n<!-- follow-up tweak -->\n");
+    gitCommit(repo, "docs: spec tweak");
+    feat2 = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  });
+
+  afterAll(() => { rmSync(repo, { recursive: true, force: true }); });
+
+  test("--base parent-of-first folds both commits into one task", () => {
+    const out = join(TMP, "range-out-folded");
+    rmSync(out, { recursive: true, force: true });
+    run(["generate", "--repo", repo, "--commit", feat2, "--base", baseSha, "--out", out]);
+    const cfg = JSON.parse(readFileSync(join(out, "tests/config.json"), "utf8"));
+    expect(cfg.base_commit).toBe(baseSha);                      // the explicit base, not feat2^
+    expect(cfg.fail_to_pass).toContain("greet returns hello");  // greet (from feat1) folded into the range
+    expect(cfg.patch).toContain("greet");                       // gold patch spans feat1
+  });
+
+  test("without --base, base defaults to the commit's parent", () => {
+    const out = join(TMP, "range-out-single");
+    rmSync(out, { recursive: true, force: true });
+    // feat2 is spec-only, so the feat1..feat2 range carries no greet and no red->green test.
+    run(["generate", "--repo", repo, "--commit", feat2, "--out", out]);
+    const cfg = JSON.parse(readFileSync(join(out, "tests/config.json"), "utf8"));
+    expect(cfg.base_commit).toBe(feat1);                        // default base = feat2^ = feat1
+    expect(cfg.fail_to_pass).not.toContain("greet returns hello");
+  });
+});
+
+describe("generate range criticals", () => {
+  const repo = join(TMP, "gen-range-crit");
+  let feat: string;
+
+  beforeAll(() => { feat = buildFeatRepo(repo); });
+  afterAll(() => { rmSync(repo, { recursive: true, force: true }); });
+
+  test("exits 1 when --base equals --commit", () => {
+    expectExitCode(["generate", "--repo", repo, "--commit", feat, "--base", feat], 1);
+  });
+
+  test("exits 1 when --base cannot be resolved", () => {
+    expectExitCode(["generate", "--repo", repo, "--commit", feat, "--base", "deadbeefdeadbeef"], 1);
+  });
+
+  test("exits 1 when --base is not an ancestor of --commit", () => {
+    const baseOfFeat = execFileSync("git", ["-C", repo, "rev-parse", `${feat}^`], { encoding: "utf8" }).trim();
+    execFileSync("git", ["-C", repo, "checkout", "-q", "-b", "sibling", baseOfFeat]);
+    writeFileSync(join(repo, "sibling.txt"), "x\n");
+    gitCommit(repo, "sibling: divergent");
+    const sib = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    execFileSync("git", ["-C", repo, "checkout", "-q", "-"]);
+    expectExitCode(["generate", "--repo", repo, "--commit", feat, "--base", sib], 1);
+  });
+});
+
 // -- generate: warnings (exit 0, task still produced) --
 
 describe("generate warnings", () => {

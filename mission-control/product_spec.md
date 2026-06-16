@@ -52,25 +52,29 @@ in spec-first. Every file is useful — there is no demo feature to delete.
     unit/ (.gitkeep placeholder)                       unit tier — repo-local (never graded)
 ```
 
-### 3.2 Generate a benchmark task from a commit
-Turns a single spec-driven commit into a complete SWE-Bench-Licensed task.
+### 3.2 Generate a benchmark task from a commit (or commit range)
+Turns a spec-driven commit — or a run of consecutive commits — into a complete SWE-Bench-Licensed
+task.
 
-**Input:** a product repo and a commit in it (defaulting to the current repo and its latest commit),
-and an optional task name (defaulting to the repo name plus the commit's short SHA).
+**Input:** a product repo and a commit in it (defaulting to the current repo and its latest commit);
+an optional **base** to diff from (defaulting to the commit's parent), which folds every change
+between the base and the commit into one task so several consecutive commits can become a single
+task; and an optional task name (defaulting to the repo name plus the commit's short SHA).
 
 **Steps:**
 1. Read the manifest at the commit, or fall back to the conventional defaults if it is absent,
    taking the spec file path and the graded (API) test tier from it.
-2. Diff the commit against its parent and classify every changed file by role: the product spec,
+2. Diff the commit against the base — the commit's parent by default, or an earlier ancestor when
+   folding multiple consecutive commits — and classify every changed file by role: the product spec,
    implementation code, the API (graded) tests, or repo-local files (unit/UI tiers and config)
    that are ignored.
-3. Derive the grading lists by running the API tests against the parent state with the commit's
+3. Derive the grading lists by running the API tests against the base state with the commit's
    test changes applied: tests that go from failing to passing become FAIL_TO_PASS; tests that are
    already passing become PASS_TO_PASS.
 4. Map each role to its task artifact: the spec change to `environment/spec.patch` (applied at
    environment setup) and the source of `instruction.md`; the implementation change to the hidden
    `solution/gold.patch`; the API test change to the held-out verifier (`tests/test.patch` plus the
-   injected test files); and the repo at the parent commit to a solution-free environment snapshot.
+   injected test files); and the repo at the base commit to a solution-free environment snapshot.
 5. Write the full task directory: the artifacts above plus the Dockerfile, the grading scripts,
    `tests/config.json` (base commit, patches, grading lists, task identity), and `task.toml`.
 
@@ -78,7 +82,7 @@ and an optional task name (defaulting to the repo name plus the commit's short S
 ```
 <task>/
   environment/
-    <repo>.git.tar.zst     the repo at the commit's parent state, solution-free
+    <repo>.git.tar.zst     the repo at the base state, solution-free
     Dockerfile             builds the solver environment and applies the spec change at setup
     spec.patch             the spec change applied during setup
   instruction.md           what the solver must accomplish
@@ -121,13 +125,17 @@ contract.
 - **Corner cases:** if the target already exists it fails rather than overwrite; missing or invalid
   arguments print usage.
 
-### 4.2 Generate a task from a commit
-**`aaiforge generate [--name <name>] [--repo <path>] [--commit <ref>] [--out <dir>]`** generates a
-task (§3.2). The common case is running it inside your product repo with no arguments.
+### 4.2 Generate a task from a commit (or range)
+**`aaiforge generate [--name <name>] [--repo <path>] [--commit <ref>] [--base <ref>] [--out <dir>]`**
+generates a task (§3.2). The common case is running it inside your product repo with no arguments.
 - `--name <name>` (optional): the task name; defaults to `<repo-basename>-<short-sha>`. It sets the
   task's name in `task.toml`, its `instance_id`, and the default output directory.
 - `--repo <path>` (optional): the product repo; defaults to the current directory.
 - `--commit <ref>` (optional): the commit to turn into a task; defaults to the latest commit (`HEAD`).
+- `--base <ref>` (optional): the state to diff *from* (exclusive — it is the solver's starting point,
+  not part of what they implement); defaults to the parent of `--commit`. Must be a proper ancestor
+  of `--commit`. To fold several consecutive commits into one task, set `--base` to the parent of the
+  first commit and `--commit` to the last.
 - `--out <dir>` (optional): where to write the task; defaults to `<repo>/out/<name>`.
 
 On a completed run it prints a **status report**: where the task was written, whether the spec and
@@ -137,7 +145,8 @@ You then validate or submit the task with the official benchmarking tools.
 **Critical errors** (abort, write no task, exit non-zero):
 - the repo path does not exist;
 - the path is not a git repository, or the commit cannot be resolved;
-- the commit has no parent commit (nothing to diff against);
+- there is nothing to diff against — `--base` was omitted and the commit has no parent, or the given
+  `--base` cannot be resolved, is not a proper ancestor of the commit, or equals the commit;
 - `extraction.json` is present but is not valid JSON.
 
 **Warnings** (the task is still produced and the command exits 0; each one is reported):

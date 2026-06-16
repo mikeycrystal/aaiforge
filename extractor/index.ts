@@ -129,11 +129,13 @@ function runTestsInWorktree(
 
 // -- main extract --
 
-export function extract(repo: string, commit: string, outDir: string, taskName: string): ExtractResult {
+export function extract(repo: string, commit: string, outDir: string, taskName: string, baseRef?: string): ExtractResult {
   // Load the manifest first so a malformed extraction.json aborts (throws) before any mkdir/write.
   const { cfg, warnings } = loadManifest(repo, commit);
   const repoName = basename(repo);
-  const base = git(repo, "rev-parse", `${commit}^`).trim();
+  // base defaults to the commit's parent; an explicit baseRef folds every change in baseRef..commit
+  // into one task (so several consecutive commits can become a single task).
+  const base = git(repo, "rev-parse", baseRef ?? `${commit}^`).trim();
   const subject = git(repo, "log", "-1", "--format=%s", commit).trim();
   const specFile = cfg.spec_file;
   const apiTier = cfg.test_tiers.api ?? DEFAULT_MANIFEST.test_tiers.api!;
