@@ -11,11 +11,11 @@ command-line tool for engineers who want their everyday product work to double a
 
 ## 2. Glossary
 
-- **Product repo** — a convention-following app that aaiforge scaffolds and you build in.
+- **Product repo** — a convention-following app that aaiforge scaffolds and you build in, or an existing repo following the conventions via `extraction.json`.
 - **Task** — the generated SWE-Bench-Licensed benchmark artifact (a directory).
-- **Manifest** — `extraction.json` at the root of a product repo. Declares the boot command, the
-  health-check path, the spec file, the test tiers, and the install command that task generation reads.
+- **Manifest** — `extraction.json` at the root of a product repo. Declares runtime, boot command, health-check path, spec file, test tiers, install command, and test runner that task generation reads.
 - **Spec-driven commit** — a commit that updates the product spec in the same change as the code.
+- **Test runner** — engine used to execute graded API tests: `bun` for TypeScript/Bun projects (default) or `pytest` for Python projects.
 
 ## 3. Capabilities
 
@@ -63,13 +63,13 @@ task; and an optional task name (defaulting to the repo name plus the commit's s
 
 **Steps:**
 1. Read the manifest at the commit, or fall back to the conventional defaults if it is absent,
-   taking the spec file path and the graded (API) test tier from it.
+   taking the spec file path, runtime, test runner, and graded (API) test tier from it.
 2. Diff the commit against the base — the commit's parent by default, or an earlier ancestor when
    folding multiple consecutive commits — and classify every changed file by role: the product spec,
    implementation code, the API (graded) tests, or repo-local files (unit/UI tiers and config)
    that are ignored.
 3. Derive the grading lists by running the API tests against the base state with the commit's
-   test changes applied: tests that go from failing to passing become FAIL_TO_PASS; tests that are
+   test changes applied using the configured test runner (`bun test` for bun runtime, `pytest -v` for python runtime): tests that go from failing to passing become FAIL_TO_PASS; tests that are
    already passing become PASS_TO_PASS.
 4. Map each role to its task artifact: the spec change to a **readable, section-anchored diff
    embedded in `instruction.md`** — carrying enough of the product-spec change for a competent
@@ -77,7 +77,7 @@ task; and an optional task name (defaulting to the repo name plus the commit's s
    test change to the held-out verifier (`tests/test.patch` plus the injected test files); and the
    repo at the base commit to a solution-free environment snapshot left at the base state.
 5. Write the full task directory: the artifacts above plus the Dockerfile (which builds the solver
-   environment at the base commit, with no spec patch to apply), the grading scripts,
+   environment at the base commit using base image selected by runtime — oven/bun:1 for bun, python:3.11-slim for python — with no spec patch to apply), the grading scripts,
    `tests/config.json` (base commit, patches, grading lists, task identity), and `task.toml`.
 
 **Output:** a task directory containing exactly:
@@ -95,7 +95,7 @@ task; and an optional task name (defaulting to the repo name plus the commit's s
     config.json            base commit, patches, and the FAIL_TO_PASS / PASS_TO_PASS lists
     test.patch             the held-out test change
     inject/…               the held-out test files, injected at grade time
-    grade.ts, test.sh      the verifier entrypoint
+    grade.ts or grade.py, test.sh      the verifier entrypoint
   task.toml                task metadata (resources, timeouts)
 ```
 The generated `Dockerfile`, `solve.sh`, and `test.sh` carry a benchmark canary marker, so the task
@@ -108,6 +108,7 @@ is detectable if it ever leaks into a training corpus. The task name from the in
 - **Leak-free** — the reference solution is not present in the environment the solver sees.
 - **Graded by the black-box surface** — only the API tests act as the verifier; UI and unit tests
   stay repo-local and are never graded.
+- **Runtime-aware** — manifest declares runtime (`bun` or `python`) and test runner (`bun` or `pytest`); Dockerfile base image, test command, and grader script adapt accordingly while keeping output structure identical.
 
 Not every commit yields a usable task. The command distinguishes critical errors (nothing is
 written) from warnings (the task is still produced), and prints a status report; the specific

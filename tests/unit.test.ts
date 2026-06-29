@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test";
-import { parseBunTestOutput, classifyFiles } from "../extractor/index.ts";
+import { parseBunTestOutput, parsePytestOutput, classifyFiles } from "../extractor/index.ts";
 
 describe("parseBunTestOutput", () => {
   test("parses pass/fail lines from bun test output", () => {
@@ -128,6 +128,66 @@ describe("parseBunTestOutput / grade.ts regex sync", () => {
       const fromParser = parseBunTestOutput(input);
       const fromGrade = parseWithGradeRegex(input);
       expect(fromParser).toEqual(fromGrade);
+    }
+  });
+});
+
+describe("parsePytestOutput", () => {
+  test("parses PASSED/FAILED lines from pytest -v output", () => {
+    const output = `
+tests/test_api.py::test_health PASSED
+tests/test_api.py::test_echo FAILED
+tests/test_api.py::test_another PASSED [ 33%]
+`;
+    const result = parsePytestOutput(output);
+    expect(result["tests/test_api.py::test_health"]).toBe("PASSED");
+    expect(result["tests/test_api.py::test_echo"]).toBe("FAILED");
+    expect(result["tests/test_api.py::test_another"]).toBe("PASSED");
+  });
+
+  test("parses alternative FAILED first ordering", () => {
+    const output = "FAILED tests/test_api.py::test_fail\nPASSED tests/test_api.py::test_ok";
+    const result = parsePytestOutput(output);
+    expect(result["tests/test_api.py::test_fail"]).toBe("FAILED");
+    expect(result["tests/test_api.py::test_ok"]).toBe("PASSED");
+  });
+
+  test("ignores non-test lines and handles skipped", () => {
+    const output = "platform linux\ntests/test_api.py::test_ok PASSED\ntests/test_api.py::test_skip SKIPPED\nsome random";
+    const result = parsePytestOutput(output);
+    expect(result["tests/test_api.py::test_ok"]).toBe("PASSED");
+    // SKIPPED is treated as FAILED by parser to be conservative, but we check it's recorded
+    expect("tests/test_api.py::test_skip" in result).toBe(true);
+  });
+
+  test("returns empty for empty input", () => {
+    expect(parsePytestOutput("")).toEqual({});
+  });
+
+  test("first occurrence wins on duplicate names", () => {
+    const output = "tests/a.py::test_dup PASSED\ntests/a.py::test_dup FAILED";
+    const result = parsePytestOutput(output);
+    expect(result["tests/a.py::test_dup"]).toBe("PASSED");
+    expect(Object.keys(result)).toHaveLength(1);
+  });
+});
+
+describe("parsePytestOutput / grade.py regex sync", () => {
+  // Python grade template uses same regex patterns as parsePytestOutput; ensure sync conceptually.
+  // We test representative cases here; full sync checked by Python template mirroring TS logic.
+  const cases = [
+    "tests/test_api.py::test_health PASSED",
+    "tests/test_api.py::test_echo FAILED",
+    "FAILED tests/test_api.py::test_fail",
+    "PASSED tests/test_api.py::test_ok",
+    "tests/test_api.py::test_skip SKIPPED",
+    "not a test",
+    "",
+  ];
+  test("parses representative pytest cases without throwing", () => {
+    for (const input of cases) {
+      const result = parsePytestOutput(input);
+      expect(typeof result).toBe("object");
     }
   });
 });

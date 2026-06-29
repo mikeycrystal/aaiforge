@@ -14,6 +14,8 @@ export interface ExtractionManifest {
     unit?: string;
   };
   install_cmd: string;
+  /** Test runner to use for grading: "bun" (default) or "pytest". Determines how API tests are executed and parsed. */
+  test_runner?: string;
 }
 
 /** The result returned by extract(). */
@@ -59,5 +61,7 @@ export interface EmitArtifactsOptions {
   config: {
     specFile: string;
     installCmd: string;
+    runtime: string;
+    testRunner: string;
   };
 }

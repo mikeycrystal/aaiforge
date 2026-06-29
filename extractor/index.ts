@@ -6,12 +6,12 @@ import { mkdirSync, cpSync, rmSync, existsSync, mkdtempSync, writeFileSync } fro
 import { join, basename, dirname } from "node:path";
 import { tmpdir } from "node:os";
 
-import { parseBunTestOutput, classifyFiles } from "./parsers.ts";
+import { parseBunTestOutput, parsePytestOutput, classifyFiles } from "./parsers.ts";
 import { emitArtifacts } from "./artifacts.ts";
 import type { ExtractionManifest, ExtractResult } from "./types.ts";
 
 // Re-export everything consumers need
-export { parseBunTestOutput, classifyFiles } from "./parsers.ts";
+export { parseBunTestOutput, parsePytestOutput, classifyFiles } from "./parsers.ts";
 export type { ExtractionManifest, ExtractResult } from "./types.ts";
 
 // -- helpers --
@@ -61,6 +61,7 @@ export const DEFAULT_MANIFEST: ExtractionManifest = {
   spec_file: "mission-control/product_spec.md",
   test_tiers: { api: "tests/api", ui: "tests/ui", unit: "tests/unit" },
   install_cmd: "bun install",
+  test_runner: "bun",
 };
 
 /** Load the manifest from the commit being extracted (best-effort).
@@ -94,9 +95,10 @@ export function loadManifest(repo: string, commit: string): { cfg: ExtractionMan
     spec_file: DEFAULT_MANIFEST.spec_file,
     test_tiers: { ...DEFAULT_MANIFEST.test_tiers },
     install_cmd: DEFAULT_MANIFEST.install_cmd,
+    test_runner: DEFAULT_MANIFEST.test_runner,
   };
 
-  const stringFields = ["runtime", "boot_cmd", "health_path", "spec_file", "install_cmd"] as const;
+  const stringFields = ["runtime", "boot_cmd", "health_path", "spec_file", "install_cmd", "test_runner"] as const;
   for (const f of stringFields) {
     const v = parsed[f];
     if (typeof v === "string" && v !== "") cfg[f] = v;
@@ -118,10 +120,10 @@ export function loadManifest(repo: string, commit: string): { cfg: ExtractionMan
 
 // -- worktree test runner --
 
-/** Checkout the base commit in a worktree, inject new tests, run bun test, return parsed results. */
+/** Checkout the base commit in a worktree, inject new tests, run test runner, return parsed results. */
 function runTestsInWorktree(
   repo: string, base: string, outDir: string,
-  testPatch: string, apiDir: string
+  testPatch: string, apiDir: string, testRunner: string = "bun"
 ): Record<string, "PASSED" | "FAILED"> {
   const wt = join(outDir, "_wt");
   rmSync(wt, { recursive: true, force: true });
@@ -133,12 +135,22 @@ function runTestsInWorktree(
     let tap = "";
     try {
       // 64 MB maxBuffer: test output can be large with verbose reporters.
-      tap = execFileSync("bun", ["test", apiDir], { cwd: wt, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      if (testRunner === "pytest") {
+        // pytest -v gives per-test PASSED/FAILED lines parseable by parsePytestOutput.
+        // -q would suppress per-test lines; use -v for explicit status.
+        tap = execFileSync("python", ["-m", "pytest", "-v", apiDir], { cwd: wt, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      } else {
+        // default bun test runner preserves existing behavior
+        tap = execFileSync("bun", ["test", apiDir], { cwd: wt, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      }
     } catch (e: unknown) {
       if (e instanceof Error && "stdout" in e && "stderr" in e) {
         const ce = e as Error & { stdout: string; stderr: string };
         tap = (ce.stdout || "") + (ce.stderr || "");
       }
+    }
+    if (testRunner === "pytest") {
+      return parsePytestOutput(tap);
     }
     return parseBunTestOutput(tap);
   } finally {
@@ -185,7 +197,8 @@ export function extract(repo: string, commit: string, outDir: string, taskName: 
 
   // red->green: run the API tier at base (with the new tests injected) and observe results.
   mkdirSync(outDir, { recursive: true });
-  const apiResults = runTestsInWorktree(repo, base, outDir, testPatch, apiDir);
+  const testRunner = cfg.test_runner ?? (cfg.runtime === "python" ? "pytest" : "bun");
+  const apiResults = runTestsInWorktree(repo, base, outDir, testPatch, apiDir, testRunner);
 
   const FAIL_TO_PASS = Object.entries(apiResults).filter(([, s]) => s === "FAILED").map(([n]) => n);
   const PASS_TO_PASS = Object.entries(apiResults).filter(([, s]) => s === "PASSED").map(([n]) => n);
@@ -198,7 +211,7 @@ export function extract(repo: string, commit: string, outDir: string, taskName: 
     repo: { repoName, taskName, repoPath: repo, base, commit, gitShow: (ref: string) => git(repo, "show", ref) },
     patches: { specDiff, goldPatch, testPatch },
     tests: { apiDir, FAIL_TO_PASS, PASS_TO_PASS, changedTests },
-    config: { specFile, installCmd: cfg.install_cmd },
+    config: { specFile, installCmd: cfg.install_cmd, runtime: cfg.runtime, testRunner },
   });
 
   // Create the bare repo tarball (after emitArtifacts since it creates environment/)

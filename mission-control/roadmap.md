@@ -1,6 +1,8 @@
 # Roadmap: ordered next slices
 
-1. Adopt the codimango task format/harness: emit a canonical `task.toml` and the standard
+1. Python runtime support — DONE via manifest `runtime` and `test_runner` fields, pytest parser, python Dockerfile template, and grade.py template. Enables Python library repos like Parity to generate tasks spec-first without forking aaiforge.
+
+2. Adopt the codimango task format/harness: emit a canonical `task.toml` and the standard
    `test.sh` + `run_script.sh` + `parser.py` grading harness (replacing the homegrown `grade.ts`),
    so generated tasks match codimango's own tooling. Keep generation self-contained and offline:
    vendor/sync the format, do not call `codimango task init` at runtime (it is networked and

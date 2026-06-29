@@ -1,5 +1,4 @@
 // Parsers for bun test output and test source files.
-
 import type { ExtractionManifest } from "./types.ts";
 
 /** Parse bun test output for (pass)/(fail) lines -> {name: "PASSED"|"FAILED"} */
@@ -10,6 +9,38 @@ export function parseBunTestOutput(output: string): Record<string, "PASSED" | "F
     const name = m[2].trim();
     if (!(name in r)) r[name] = m[1] === "pass" ? "PASSED" : "FAILED";
   }
+  return r;
+}
+
+/** Parse pytest output for PASSED / FAILED lines -> {name: "PASSED"|"FAILED"}
+ *  Supports default pytest -q output ("test_path::test_name PASSED") and verbose -v output.
+ *  Falls back to recognizing FAILED lines to ensure red->green signal is captured even if format varies.
+ *  Only records first result per test name to mirror bun parser behavior. */
+export function parsePytestOutput(output: string): Record<string, "PASSED" | "FAILED"> {
+  const r: Record<string, "PASSED" | "FAILED"> = {};
+  // pytest -v style: test_api.py::test_health PASSED
+  // pytest -q style with -v still preferred; also handle "FAILED test_api.py::test_name"
+  for (const line of output.split("\n")) {
+    // Match "test_path.py::test_name PASSED" or "... FAILED"
+    let m = line.match(/^(.+?::.+?)\s+(PASSED|FAILED|ERROR|XPASS|XFAIL|SKIPPED)\b/);
+    if (!m) {
+      // Match "PASSED test_path.py::test_name" alternative ordering seen in some plugins
+      m = line.match(/^(PASSED|FAILED|ERROR)\s+(.+?::.+?)\b/);
+      if (m) {
+        // swap groups to normalize
+        const status = m[1];
+        const name = m[2].trim();
+        if (!(name in r)) r[name] = status === "PASSED" ? "PASSED" : "FAILED";
+        continue;
+      }
+    } else {
+      const name = m[1].trim();
+      const status = m[2];
+      if (!(name in r)) r[name] = status === "PASSED" ? "PASSED" : "FAILED";
+    }
+  }
+  return r;
+}
   return r;
 }
 
